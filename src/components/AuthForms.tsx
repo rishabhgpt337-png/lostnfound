@@ -1,193 +1,147 @@
 "use client";
 
-import { useActionState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { loginAction, registerAction } from "@/app/actions/auth";
-import type { ActionState } from "@/lib/forms";
-import { SubmitButton } from "./Buttons";
-import { Alert, FieldError } from "./ui";
+import { getSupabaseBrowser } from "@/lib/supabase-browser";
+import { Alert } from "./ui";
 
-const initialState: ActionState = {};
+function GoogleGlyph() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path
+        fill="#4285F4"
+        d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.39 3.62v3.01h3.87c2.26-2.08 3.58-5.15 3.58-8.84Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.96-1.07 7.95-2.9l-3.87-3.01c-1.07.72-2.45 1.15-4.08 1.15-3.13 0-5.79-2.11-6.74-4.96H1.26v3.11A12 12 0 0 0 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.26 14.28A7.2 7.2 0 0 1 4.88 12c0-.79.14-1.56.38-2.28V6.61H1.26a12 12 0 0 0 0 10.78l4-3.11Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.76c1.76 0 3.35.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.26 6.61l4 3.11C6.21 6.87 8.87 4.76 12 4.76Z"
+      />
+    </svg>
+  );
+}
 
-export function LoginForm({ next }: { next?: string }) {
-  const [state, formAction] = useActionState(loginAction, initialState);
+function safeNextClient(next?: string): string {
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) {
+    return "/dashboard";
+  }
+  return next;
+}
+
+function GoogleAuthCard({
+  heading,
+  badge,
+  badgeTone,
+  subtitle,
+  next,
+}: {
+  heading: string;
+  badge: string;
+  badgeTone: "chip-neutral" | "chip-found";
+  subtitle: string;
+  next?: string;
+}) {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleGoogleSignIn() {
+    setError(null);
+    setLoading(true);
+    try {
+      const supabase = getSupabaseBrowser();
+      const targetNext = safeNextClient(next);
+      const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(targetNext)}`;
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo,
+          queryParams: { prompt: "select_account" },
+        },
+      });
+      if (oauthError) {
+        setError(oauthError.message);
+        setLoading(false);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start Google sign-in.");
+      setLoading(false);
+    }
+  }
 
   return (
-    <form action={formAction} className="form-card">
+    <div className="form-card">
       <div className="form-head">
-        <span className="chip chip-neutral">Student sign in</span>
-        <h1>Welcome back</h1>
-        <p>Use the email address you registered with. Sessions last seven days on this device.</p>
+        <span className={`chip ${badgeTone}`}>{badge}</span>
+        <h1>{heading}</h1>
+        <p>{subtitle}</p>
       </div>
       <div className="form-body">
-        {state.error ? <Alert tone="error">{state.error}</Alert> : null}
-        {next ? <input type="hidden" name="next" value={next} /> : null}
+        {error ? <Alert tone="error">{error}</Alert> : null}
 
-        <div className="field">
-          <label className="label" htmlFor="login-email">
-            College email
-          </label>
-          <input
-            id="login-email"
-            className="input"
-            type="email"
-            name="email"
-            autoComplete="email"
-            required
-            defaultValue={state.values?.email ?? ""}
-            placeholder="name@college.edu"
-          />
-        </div>
+        <button
+          type="button"
+          className="btn btn-outline btn-lg btn-block"
+          onClick={handleGoogleSignIn}
+          disabled={loading}
+        >
+          {loading ? (
+            <>
+              <span className="spinner" aria-hidden="true" />
+              Redirecting to Google…
+            </>
+          ) : (
+            <>
+              <GoogleGlyph />
+              Continue with Google
+            </>
+          )}
+        </button>
 
-        <div className="field">
-          <label className="label" htmlFor="login-password">
-            Password
-          </label>
-          <input
-            id="login-password"
-            className="input"
-            type="password"
-            name="password"
-            autoComplete="current-password"
-            required
-          />
-        </div>
+        <p className="hint">
+          Your name and email come from your Google account. You can add your department and phone
+          number after signing in — contact details stay private until a claim is approved.
+        </p>
 
-        <div className="form-actions" style={{ borderTop: 0, paddingTop: 0 }}>
+        <div className="form-actions" style={{ borderTop: 0, paddingTop: 4 }}>
           <span className="form-note">
-            New here?{" "}
-            <Link href="/register" className="link-quiet">
-              Create an account
-            </Link>
+            New to the registry? Signing in with Google sets up your account automatically.
           </span>
-          <SubmitButton pendingText="Signing in…">Sign in</SubmitButton>
+          <Link href="/guidelines" className="link-quiet small">
+            Safety guidelines
+          </Link>
         </div>
       </div>
-    </form>
+    </div>
+  );
+}
+
+export function LoginForm({ next }: { next?: string }) {
+  return (
+    <GoogleAuthCard
+      heading="Welcome back"
+      badge="Google sign in"
+      badgeTone="chip-neutral"
+      subtitle="Sign in with your Google account to post reports, claim belongings, and track updates. Sessions last seven days on this device."
+      next={next}
+    />
   );
 }
 
 export function RegisterForm({ next }: { next?: string }) {
-  const [state, formAction] = useActionState(registerAction, initialState);
-
   return (
-    <form action={formAction} className="form-card">
-      <div className="form-head">
-        <span className="chip chip-found">New account</span>
-        <h1>Create your account</h1>
-        <p>
-          One account per student. You keep full control of your contact details — they are never
-          shown on public listings.
-        </p>
-      </div>
-      <div className="form-body">
-        {state.error ? <Alert tone="error">{state.error}</Alert> : null}
-        {next ? <input type="hidden" name="next" value={next} /> : null}
-        <div className="hp-field" aria-hidden="true">
-          <label htmlFor="reg-website">Website</label>
-          <input id="reg-website" type="text" name="website" tabIndex={-1} autoComplete="off" />
-        </div>
-
-        <div className="field">
-          <label className="label" htmlFor="reg-name">
-            Full name
-          </label>
-          <input
-            id="reg-name"
-            className="input"
-            name="name"
-            autoComplete="name"
-            required
-            maxLength={80}
-            defaultValue={state.values?.name ?? ""}
-            placeholder="e.g. Ananya Deshpande"
-            aria-invalid={state.fieldErrors?.name ? true : undefined}
-          />
-          <FieldError>{state.fieldErrors?.name}</FieldError>
-        </div>
-
-        <div className="field">
-          <label className="label" htmlFor="reg-email">
-            College email
-          </label>
-          <input
-            id="reg-email"
-            className="input"
-            type="email"
-            name="email"
-            autoComplete="email"
-            required
-            defaultValue={state.values?.email ?? ""}
-            placeholder="name@college.edu"
-            aria-invalid={state.fieldErrors?.email ? true : undefined}
-          />
-          <span className="hint">
-            Used only for sign-in and claim notifications. It is never displayed publicly.
-          </span>
-          <FieldError>{state.fieldErrors?.email}</FieldError>
-        </div>
-
-        <div className="field">
-          <label className="label" htmlFor="reg-department">
-            Course / department <span className="muted">(optional)</span>
-          </label>
-          <input
-            id="reg-department"
-            className="input"
-            name="department"
-            maxLength={60}
-            defaultValue={state.values?.department ?? ""}
-            placeholder="e.g. BSc IT — Second year"
-          />
-          <FieldError>{state.fieldErrors?.department}</FieldError>
-        </div>
-
-        <div className="field-row">
-          <div className="field">
-            <label className="label" htmlFor="reg-password">
-              Password
-            </label>
-            <input
-              id="reg-password"
-              className="input"
-              type="password"
-              name="password"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              aria-invalid={state.fieldErrors?.password ? true : undefined}
-            />
-            <span className="hint">At least 8 characters, with a letter and a number.</span>
-            <FieldError>{state.fieldErrors?.password}</FieldError>
-          </div>
-          <div className="field">
-            <label className="label" htmlFor="reg-confirm">
-              Confirm password
-            </label>
-            <input
-              id="reg-confirm"
-              className="input"
-              type="password"
-              name="confirmPassword"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              aria-invalid={state.fieldErrors?.confirmPassword ? true : undefined}
-            />
-            <FieldError>{state.fieldErrors?.confirmPassword}</FieldError>
-          </div>
-        </div>
-
-        <div className="form-actions" style={{ borderTop: 0, paddingTop: 0 }}>
-          <span className="form-note">
-            Already registered?{" "}
-            <Link href="/login" className="link-quiet">
-              Sign in
-            </Link>
-          </span>
-          <SubmitButton pendingText="Creating account…">Create account</SubmitButton>
-        </div>
-      </div>
-    </form>
+    <GoogleAuthCard
+      heading="Create your account"
+      badge="Google sign in"
+      badgeTone="chip-found"
+      subtitle="Use your Google account to join the campus registry. Your email and phone number are never shown on public listings."
+      next={next}
+    />
   );
 }

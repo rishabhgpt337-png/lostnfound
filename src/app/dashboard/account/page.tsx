@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChangePasswordForm, UpdateProfileForm } from "@/components/AccountForms";
+import { UpdateProfileForm } from "@/components/AccountForms";
 import { Icon } from "@/components/Icon";
 import { requireUser } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
@@ -40,7 +40,7 @@ export default async function AccountPage() {
         <div className="panel-body">
           <dl style={{ margin: 0 }}>
             <div className="kv">
-              <dt>Sign-in email</dt>
+              <dt>Google email</dt>
               <dd>{user.email}</dd>
             </div>
             <div className="kv">
@@ -72,14 +72,17 @@ export default async function AccountPage() {
 
       <div className="panel" style={{ marginTop: 20 }}>
         <div className="panel-head">
-          <h2>Password</h2>
+          <h2>Sign-in security</h2>
           <span className="row" style={{ gap: 6 }}>
             <Icon name="lock" size={14} />
-            <span className="tag-note">Security</span>
+            <span className="tag-note">Google</span>
           </span>
         </div>
         <div className="panel-body">
-          <ChangePasswordForm />
+          <p className="small muted">
+            This account signs in through Google. Manage your password and two-factor security in
+            your Google account settings.
+          </p>
         </div>
       </div>
     </div>

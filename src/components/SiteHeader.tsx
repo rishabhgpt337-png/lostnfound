@@ -97,8 +97,7 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
                 </>
               ) : (
                 <>
-                  <Link href="/login">Sign in</Link>
-                  <Link href="/register">Create an account</Link>
+                  <Link href="/login">Sign in with Google</Link>
                   <Link href="/report/lost">Report a lost item</Link>
                   <Link href="/report/found">Report a found item</Link>
                 </>
