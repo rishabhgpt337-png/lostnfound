@@ -102,6 +102,15 @@ export interface FlagWithPeople extends FlagRow {
   item_title: string;
 }
 
+export interface UserUploadedItemSummary {
+  id: string;
+  type: ItemType;
+  title: string;
+  status: ItemStatus;
+  has_photo: boolean;
+  created_at: string;
+}
+
 export interface AdminUserRow {
   id: string;
   name: string;
@@ -113,12 +122,17 @@ export interface AdminUserRow {
   created_at: string;
   last_login_at: string | null;
   report_count: number;
+  active_sessions: number;
+  lost_count: number;
+  found_count: number;
+  items: UserUploadedItemSummary[];
 }
 
 export interface AuditRow {
   id: number;
   actor_id: string | null;
   actor_name: string | null;
+  actor_email: string | null;
   action: string;
   target_type: string;
   target_id: string;

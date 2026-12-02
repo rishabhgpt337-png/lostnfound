@@ -98,9 +98,46 @@ export default async function AdminUsersPage({
                           {user.role}
                         </span>
                       </td>
-                      <td>{user.report_count}</td>
+                      <td>
+                        <div>
+                          {user.report_count === 0 ? (
+                            <span className="muted">0</span>
+                          ) : (
+                            <>
+                              <span className="small" style={{ color: "var(--ink)" }}>
+                                {user.lost_count} lost · {user.found_count} found
+                              </span>
+                              <div className="stack" style={{ gap: 3, marginTop: 4 }}>
+                                {user.items.slice(0, 3).map((item) => (
+                                  <Link
+                                    key={item.id}
+                                    href={`/items/${item.id}`}
+                                    className="cell-sub"
+                                    style={{ textDecoration: "underline" }}
+                                  >
+                                    {item.type}: {item.title}
+                                    {item.has_photo ? " (photo)" : ""}
+                                  </Link>
+                                ))}
+                                {user.items.length > 3 ? (
+                                  <span className="cell-sub">
+                                    +{user.items.length - 3} more
+                                  </span>
+                                ) : null}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </td>
                       <td className="nowrap">{formatDate(user.created_at)}</td>
-                      <td className="nowrap">{user.last_login_at ? timeAgo(user.last_login_at) : "—"}</td>
+                      <td className="nowrap">
+                        <div>{user.last_login_at ? timeAgo(user.last_login_at) : "—"}</div>
+                        {user.active_sessions > 0 ? (
+                          <span className="chip chip-good" style={{ marginTop: 4 }}>
+                            Signed in
+                          </span>
+                        ) : null}
+                      </td>
                       <td>
                         <div className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
                           {isSelf ? (

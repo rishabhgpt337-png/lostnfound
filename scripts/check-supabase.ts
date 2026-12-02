@@ -81,6 +81,10 @@ async function main() {
     "claims_with_people",
     "flags_with_people",
     "audit_log_with_actor",
+    "login_sessions_view",
+    "login_history_view",
+    "user_uploads_view",
+    "user_activity_summary",
   ]) {
     const res = await checkTable(view);
     console.log(`  ${res.exists ? "✓" : "✗"} view ${view}${res.error ? ` — ${res.error}` : ""}`);

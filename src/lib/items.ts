@@ -479,21 +479,80 @@ export async function allClaims(limit = 100): Promise<ClaimWithPeople[]> {
 }
 
 export async function adminUsers(q?: string): Promise<AdminUserRow[]> {
-  const { data, error } = await getSupabaseAdmin().rpc("get_admin_users", {
+  const db = getSupabaseAdmin();
+  const { data, error } = await db.rpc("get_admin_users", {
     p_q: (q ?? "").trim().slice(0, 80) || null,
   });
 
   if (error) {
     throw new Error(`Failed to load users: ${error.message}`);
   }
-  return ((data ?? []) as AdminUserRow[]).map((row) => ({
-    ...row,
-    report_count: Number(row.report_count ?? 0),
-  }));
+
+  const baseUsers = (data ?? []) as Omit<
+    AdminUserRow,
+    "active_sessions" | "lost_count" | "found_count" | "items"
+  >[];
+  if (baseUsers.length === 0) return [];
+
+  const userIds = baseUsers.map((u) => u.id);
+  const now = new Date().toISOString();
+
+  const [sessionsRes, itemsRes] = await Promise.all([
+    db
+      .from("sessions")
+      .select("user_id")
+      .in("user_id", userIds)
+      .gt("expires_at", now),
+    db
+      .from("items")
+      .select("id, type, title, status, image_path, reporter_id, created_at")
+      .in("reporter_id", userIds)
+      .order("created_at", { ascending: false }),
+  ]);
+
+  const sessionCounts = new Map<string, number>();
+  for (const row of (sessionsRes.data ?? []) as { user_id: string }[]) {
+    sessionCounts.set(row.user_id, (sessionCounts.get(row.user_id) ?? 0) + 1);
+  }
+
+  const itemsByReporter = new Map<string, AdminUserRow["items"]>();
+  for (const row of (itemsRes.data ?? []) as {
+    id: string;
+    type: ItemType;
+    title: string;
+    status: ItemStatus;
+    image_path: string;
+    reporter_id: string;
+    created_at: string;
+  }[]) {
+    const list = itemsByReporter.get(row.reporter_id) ?? [];
+    list.push({
+      id: row.id,
+      type: row.type,
+      title: row.title,
+      status: row.status,
+      has_photo: Boolean(row.image_path),
+      created_at: row.created_at,
+    });
+    itemsByReporter.set(row.reporter_id, list);
+  }
+
+  return baseUsers.map((row) => {
+    const userItems = itemsByReporter.get(row.id) ?? [];
+    return {
+      ...row,
+      report_count: Number(row.report_count ?? 0),
+      active_sessions: sessionCounts.get(row.id) ?? 0,
+      lost_count: userItems.filter((item) => item.type === "Lost").length,
+      found_count: userItems.filter((item) => item.type === "Found").length,
+      items: userItems,
+    };
+  });
 }
 
 export async function auditEntries(limit = 100): Promise<AuditRow[]> {
-  const { data, error } = await getSupabaseAdmin()
+  const db = getSupabaseAdmin();
+  const { data, error } = await db
     .from("audit_log_with_actor")
     .select("*")
     .order("id", { ascending: false })
@@ -502,7 +561,27 @@ export async function auditEntries(limit = 100): Promise<AuditRow[]> {
   if (error) {
     throw new Error(`Failed to load audit log: ${error.message}`);
   }
-  return (data ?? []) as AuditRow[];
+
+  const rows = (data ?? []) as Omit<AuditRow, "actor_email">[];
+  const actorIds = Array.from(
+    new Set(rows.map((r) => r.actor_id).filter((id): id is string => Boolean(id))),
+  );
+
+  const emailMap = new Map<string, string>();
+  if (actorIds.length > 0) {
+    const { data: users } = await db
+      .from("users")
+      .select("id, email")
+      .in("id", actorIds);
+    for (const u of (users ?? []) as { id: string; email: string }[]) {
+      emailMap.set(u.id, u.email);
+    }
+  }
+
+  return rows.map((row) => ({
+    ...row,
+    actor_email: row.actor_id ? (emailMap.get(row.actor_id) ?? null) : null,
+  }));
 }
 
 export function statusLabelTone(status: ItemStatus): "neutral" | "warn" | "good" | "muted" {

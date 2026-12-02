@@ -43,7 +43,12 @@ export default async function AdminAuditPage() {
               {entries.map((entry) => (
                 <tr key={entry.id}>
                   <td className="nowrap">{timeAgo(entry.created_at)}</td>
-                  <td>{entry.actor_name ?? "System"}</td>
+                  <td>
+                    <div>{entry.actor_name ?? "System"}</div>
+                    {entry.actor_email ? (
+                      <div className="cell-sub">{entry.actor_email}</div>
+                    ) : null}
+                  </td>
                   <td>
                     <span className="mono" style={{ fontSize: 11.5 }}>
                       {entry.action}
