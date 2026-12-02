@@ -37,7 +37,7 @@ Built with Next.js 15 (App Router), React 19, TypeScript, and SQLite through Nod
 
 ## Requirements
 
-- **Node.js 22.5 or newer** (uses the built-in `node:sqlite` module; tested on Node 24).
+- **Node.js 24 or newer** (uses the built-in `node:sqlite` module; tested on Node 24.22).
 - npm.
 
 ---
@@ -124,6 +124,7 @@ This deletes all rows (including real users) — it is guarded so it cannot run 
 | `REQUIRE_REPORT_APPROVAL` | `true` | New reports wait for a moderator. Set `false` only if you want an unmoderated board. |
 | `STALE_AFTER_DAYS` | `45` | Age after which an open report is labelled stale. |
 | `SEED_ADMIN_NAME` / `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | see above | Bootstrap admin created by `npm run seed`. |
+| `SEED_DEMO_DATA` | `true` | Set to `false` for production: seeds only the administrator, no demo students or items. |
 
 ---
 
@@ -137,13 +138,43 @@ This deletes all rows (including real users) — it is guarded so it cannot run 
 - **Headers** — CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, Referrer-Policy, Permissions-Policy, HSTS, and no `X-Powered-By`.
 - **Audit log** — sign-ins, reports, claims, moderation actions, and account changes are recorded with actor, target, and timestamp. Entries are append-only.
 
-### Deployment notes
+### Deployment
 
-- Run `npm run build` then `npm start` behind a reverse proxy that sets `X-Forwarded-Proto`.
-- Put `data/` on persistent storage and include it in backups. Losing `data/app.db` loses the registry.
-- Set `ALLOWED_EMAIL_DOMAINS` to your college domain before opening registration.
-- Create the first administrator with `npm run seed` using a strong `SEED_ADMIN_PASSWORD`, then remove that variable from the environment.
-- This build is designed for a single Node process on a small VPS or a free-tier container. SQLite and in-memory rate limiting assume one instance; if you scale horizontally, move rate limits to a shared store and the database to a server database.
+**Vercel does not work for this app.** Two hard blockers: `node:sqlite` is not available unflagged on Vercel's Node 22 runtime, and Vercel's filesystem is read-only except an ephemeral `/tmp`, so the SQLite file and uploaded photos cannot persist. You need a host with a persistent disk.
+
+#### Render (recommended)
+
+The repository includes `render.yaml`, which provisions a Node web service with a 1 GB disk mounted at `/var/data`.
+
+1. Push the repo and create a new **Blueprint** in Render pointing at it.
+2. When prompted, fill in:
+   - `SEED_ADMIN_EMAIL` — the first administrator's email.
+   - `SEED_ADMIN_PASSWORD` — a strong password (12+ characters).
+   - `ALLOWED_EMAIL_DOMAINS` — your college domain, e.g. `college.edu`.
+   - `NEXT_PUBLIC_SITE_URL` — the service URL Render gives you, e.g. `https://campus-lost-found.onrender.com`.
+3. Deploy. The start command runs `npm run seed` (idempotent, admin only because `SEED_DEMO_DATA=false`) and then `npm start`.
+
+Notes:
+
+- **A persistent disk requires a paid instance** (Starter or higher, roughly $7/month). The free plan has an ephemeral filesystem — reports and photos would be lost on every deploy or restart.
+- Pick the region closest to campus (the blueprint uses `singapore`; change to `oregon`, `ohio`, `virginia`, or `frankfurt` if that is closer).
+- Back up `/var/data` or copy `app.db` periodically. Losing the disk loses the registry.
+- If you change `SEED_ADMIN_PASSWORD` later, the seed does not overwrite the existing administrator's password. Use the dashboard password form instead.
+
+#### Any VPS or a college server
+
+```bash
+npm ci
+npm run build
+DATABASE_PATH=/srv/lostfound/app.db UPLOAD_DIR=/srv/lostfound/uploads npm run seed
+DATABASE_PATH=/srv/lostfound/app.db UPLOAD_DIR=/srv/lostfound/uploads npm start
+```
+
+Put it behind nginx/Caddy with TLS; the proxy must set `X-Forwarded-Proto` so session cookies are marked `Secure`. Use a process manager (systemd, pm2) to restart on boot.
+
+#### Scaling
+
+This build assumes a single Node process. SQLite and in-memory rate limiting do not coordinate across instances. If you need more than one, move sessions/limits to Redis and the database to Postgres.
 
 ---
 

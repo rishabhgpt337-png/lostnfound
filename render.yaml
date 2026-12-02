@@ -1,0 +1,49 @@
+# Render blueprint for the Campus Lost & Found registry.
+#
+# SQLite and uploaded photos live on a persistent disk mounted at /var/data.
+# Render attaches disks to paid instance types only (Starter or higher); the
+# free plan has an ephemeral filesystem and would lose every report on redeploy.
+#
+# Deploy: push this file, then in Render choose "New → Blueprint" and point it
+# at this repository. Fill in the values marked sync:false.
+services:
+  - type: web
+    name: campus-lost-found
+    runtime: node
+    plan: starter
+    region: singapore
+    buildCommand: npm ci && npm run build
+    # The seed script is idempotent: it creates tables and the administrator if
+    # they are missing, and skips demo data when SEED_DEMO_DATA=false.
+    startCommand: npm run seed && npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 24.22.1
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: DATABASE_PATH
+        value: /var/data/app.db
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+      - key: REQUIRE_REPORT_APPROVAL
+        value: "true"
+      - key: STALE_AFTER_DAYS
+        value: "45"
+      - key: SEED_DEMO_DATA
+        value: "false"
+      - key: SEED_ADMIN_NAME
+        value: Registry Administrator
+      - key: SEED_ADMIN_EMAIL
+        sync: false
+      - key: SEED_ADMIN_PASSWORD
+        sync: false
+      - key: ALLOWED_EMAIL_DOMAINS
+        sync: false
+      - key: NEXT_PUBLIC_SITE_URL
+        sync: false
+    disk:
+      name: lostfound-data
+      mountPath: /var/data
+      sizeGB: 1

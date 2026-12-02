@@ -4,14 +4,14 @@
   "private": true,
   "description": "Campus Lost & Found registry — secure, moderated, student-first.",
   "engines": {
-    "node": ">=22.5"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
-    "seed": "node --env-file=.env.local --import tsx scripts/seed.ts",
+    "seed": "node --env-file-if-exists=.env.local --import tsx scripts/seed.ts",
     "e2e": "node scripts/e2e.mjs"
   },
   "dependencies": {
@@ -28,4 +28,5 @@
     "typescript": "^5.9.0"
   }
 }
+
 

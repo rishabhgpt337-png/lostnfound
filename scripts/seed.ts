@@ -11,6 +11,7 @@ import { execute, getDb, newId, nowIso, queryOne, transaction } from "@/lib/db";
 import { hashPassword } from "@/lib/password";
 
 const RESET = process.argv.includes("--reset");
+const SEED_DEMO = process.env.SEED_DEMO_DATA !== "false";
 
 function daysAgo(days: number): string {
   return new Date(Date.now() - days * 864e5).toISOString();
@@ -101,11 +102,14 @@ const users: SeedUser[] = [
   },
 ];
 
+// Demo students exist only for local evaluation.
+const seedUsers = SEED_DEMO ? users : users.filter((user) => user.role === "admin");
+
 const userIds = new Map<string, string>();
 let createdAdmin = false;
 
 transaction(() => {
-  for (const user of users) {
+  for (const user of seedUsers) {
     const existing = queryOne<{ id: string }>(
       "SELECT id FROM users WHERE email = ? COLLATE NOCASE",
       [user.email],
@@ -142,7 +146,9 @@ const uid = (email: string): string => {
 
 const itemCount = queryOne<{ n: number }>("SELECT COUNT(*) AS n FROM items")?.n ?? 0;
 
-if (itemCount === 0) {
+if (!SEED_DEMO) {
+  console.log("· demo data disabled (SEED_DEMO_DATA=false) — administrator only");
+} else if (itemCount === 0) {
   const seedItems: {
     type: "Lost" | "Found";
     title: string;
@@ -354,7 +360,6 @@ if (itemCount === 0) {
 } else {
   console.log(`· ${itemCount} items already present — demo items skipped`);
 }
-
 const adminRow = queryOne<{ email: string }>("SELECT email FROM users WHERE role = 'admin' LIMIT 1");
 
 console.log("\n──────────────────────────────────────────────");
@@ -367,8 +372,12 @@ if (createdAdmin) {
   console.log("   password: unchanged");
 }
 console.log("\n Demo students (password: Student@2026)");
-for (const user of users.filter((entry) => entry.role === "student")) {
-  console.log(`   ${user.email}`);
+if (SEED_DEMO) {
+  for (const user of users.filter((entry) => entry.role === "student")) {
+    console.log(`   ${user.email}`);
+  }
+} else {
+  console.log("   skipped (SEED_DEMO_DATA=false)");
 }
 console.log("──────────────────────────────────────────────\n");
 
