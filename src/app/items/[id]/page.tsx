@@ -91,16 +91,16 @@ export default async function ItemDetailPage({ params, searchParams }: Props) {
             )}
           </div>
 
-          <div style={{ marginTop: 28 }}>
-            <span className="eyebrow">{item.category}</span>
-            <h1 className="detail-title">{item.title}</h1>
-            <div className="row" style={{ marginTop: 12 }}>
+          <div style={{ marginTop: 24 }}>
+            <div className="row" style={{ marginBottom: 4 }}>
               <TypeChip type={item.type} />
               <StatusChip status={item.status} />
-              <span className="small muted">
+              <span className="small muted">{item.category}</span>
+              <span className="small muted" style={{ marginLeft: "auto" }}>
                 Ref <span className="mono">{item.id.slice(0, 8).toUpperCase()}</span>
               </span>
             </div>
+            <h1 className="detail-title">{item.title}</h1>
 
             <p className="detail-desc">{item.description}</p>
 
@@ -176,40 +176,14 @@ export default async function ItemDetailPage({ params, searchParams }: Props) {
           <div className="panel">
             <div className="panel-body">
               <div>
-                <TypeChip type={item.type} />
-                <h2 className="side-title">{item.title}</h2>
+                <h2 className="side-title" style={{ marginTop: 0 }}>
+                  {item.type === "Found" ? "Claim & handover" : "Next step"}
+                </h2>
+                <p className="hint" style={{ marginTop: 4 }}>
+                  {item.location} · {item.type === "Lost" ? "Lost" : "Found"} on{" "}
+                  {formatDate(item.occurred_on)}
+                </p>
               </div>
-
-              <ul className="meta-list">
-                <li>
-                  <Icon name="pin" size={15} />
-                  <div>
-                    <strong>Location</strong>
-                    {item.location}
-                  </div>
-                </li>
-                <li>
-                  <Icon name="calendar" size={15} />
-                  <div>
-                    <strong>{item.type === "Lost" ? "Lost on" : "Found on"}</strong>
-                    {formatDate(item.occurred_on)}
-                  </div>
-                </li>
-                <li>
-                  <Icon name="user" size={15} />
-                  <div>
-                    <strong>Reported by</strong>
-                    {publicName(item.reporter_name)}
-                  </div>
-                </li>
-                <li>
-                  <Icon name="clock" size={15} />
-                  <div>
-                    <strong>Listed</strong>
-                    {timeAgo(item.created_at)}
-                  </div>
-                </li>
-              </ul>
 
               <hr className="rule" />
 

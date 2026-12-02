@@ -16,10 +16,7 @@ export default async function AdminFlagsPage() {
     <>
       <div className="dash-head" style={{ padding: "0 0 20px" }}>
         <div>
-          <span className="eyebrow">Trust &amp; safety</span>
-          <h1 className="admin-title" style={{ marginTop: 8 }}>
-            Flagged listings
-          </h1>
+          <h1 className="admin-title">Flagged listings</h1>
           <p className="admin-sub">
             Listings reported by students. Resolve a flag when the concern is dealt with, or dismiss it
             if the listing is fine.

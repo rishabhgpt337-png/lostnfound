@@ -23,10 +23,7 @@ export default async function AdminUsersPage({
     <>
       <div className="dash-head" style={{ padding: "0 0 20px" }}>
         <div>
-          <span className="eyebrow">Accounts</span>
-          <h1 className="admin-title" style={{ marginTop: 8 }}>
-            Students &amp; staff
-          </h1>
+          <h1 className="admin-title">Students &amp; staff</h1>
           <p className="admin-sub">
             {users.length} {users.length === 1 ? "account" : "accounts"}. Suspending an account signs
             the user out immediately and blocks sign-in.

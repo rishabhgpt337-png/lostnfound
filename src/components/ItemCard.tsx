@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Icon } from "./Icon";
 import { StatusChip, TypeChip } from "./Badges";
-import { timeAgo, imageUrl } from "@/lib/format";
+import { imageUrl, timeAgo } from "@/lib/format";
 import { CATEGORIES } from "@/lib/constants";
 import type { ItemWithReporter } from "@/lib/types";
 
@@ -9,19 +9,26 @@ interface ItemCardProps {
   item: ItemWithReporter;
   showStatus?: boolean;
   showReporter?: boolean;
+  headingAs?: "h2" | "h3";
 }
 
-function CategoryGlyph({ category }: { category: string }) {
+function CategoryPlaceholder({ category }: { category: string }) {
   const known = (CATEGORIES as readonly string[]).includes(category);
   return (
     <div className="card-placeholder">
-      <Icon name="tag" size={26} />
+      <Icon name="tag" size={24} />
       <span>{known ? category : "Uncategorised"}</span>
     </div>
   );
 }
 
-export function ItemCard({ item, showStatus = true, showReporter = true }: ItemCardProps) {
+export function ItemCard({
+  item,
+  showStatus = true,
+  showReporter = true,
+  headingAs = "h3",
+}: ItemCardProps) {
+  const Heading = headingAs;
   return (
     <article className="item-card">
       <div className="card-media">
@@ -35,7 +42,7 @@ export function ItemCard({ item, showStatus = true, showReporter = true }: ItemC
             height={320}
           />
         ) : (
-          <CategoryGlyph category={item.category} />
+          <CategoryPlaceholder category={item.category} />
         )}
         <div className="card-badges">
           <TypeChip type={item.type} />
@@ -45,9 +52,9 @@ export function ItemCard({ item, showStatus = true, showReporter = true }: ItemC
 
       <div className="card-body">
         <div className="card-kicker">{item.category}</div>
-        <h3 className="card-title">
+        <Heading className="card-title">
           <Link href={`/items/${item.id}`}>{item.title}</Link>
-        </h3>
+        </Heading>
         <p className="card-desc">{item.description}</p>
 
         <ul className="card-meta">
@@ -78,7 +85,7 @@ export function ItemCard({ item, showStatus = true, showReporter = true }: ItemC
         <div className="card-foot">
           <span title={item.created_at}>Listed {timeAgo(item.created_at)}</span>
           <Link href={`/items/${item.id}`} className="link-arrow">
-            Details <Icon name="arrow-right" size={14} />
+            View details <Icon name="arrow-right" size={14} />
           </Link>
         </div>
       </div>

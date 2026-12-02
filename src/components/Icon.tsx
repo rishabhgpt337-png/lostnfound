@@ -165,3 +165,31 @@ export function Icon({ name, size = 18, ...rest }: IconProps) {
     </svg>
   );
 }
+
+/** Signature campus claim-tag emblem used across header, footer, and registry ledger. */
+export function BrandMark({ size = 34 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 34 34"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      className="brand-mark-svg"
+    >
+      <path
+        d="M5 6.5A2.5 2.5 0 0 1 7.5 4h10.8a2.5 2.5 0 0 1 1.77.73l9.2 9.2a2.5 2.5 0 0 1 0 3.54L18.47 28.27a2.5 2.5 0 0 1-3.54 0l-9.2-9.2A2.5 2.5 0 0 1 5 17.3V6.5Z"
+        fill="var(--ink)"
+      />
+      <circle cx="11.5" cy="10.5" r="2.1" fill="var(--paper)" />
+      <path
+        d="M14.5 19.5 21.5 12.5M17.5 22.5 22.5 17.5"
+        stroke="var(--paper)"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        opacity="0.72"
+      />
+    </svg>
+  );
+}

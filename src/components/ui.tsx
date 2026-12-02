@@ -32,18 +32,21 @@ export function EmptyState({
   title,
   children,
   action,
+  headingAs = "h3",
 }: {
   icon?: IconName;
   title: string;
   children?: React.ReactNode;
   action?: { href: string; label: string };
+  headingAs?: "h2" | "h3";
 }) {
+  const Heading = headingAs;
   return (
     <div className="empty">
       <div className="empty-icon">
         <Icon name={icon} size={20} />
       </div>
-      <h3>{title}</h3>
+      <Heading>{title}</Heading>
       {children ? <p>{children}</p> : null}
       {action ? (
         <Link href={action.href} className="btn btn-outline btn-sm">

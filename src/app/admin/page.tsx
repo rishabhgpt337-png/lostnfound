@@ -25,10 +25,7 @@ export default async function AdminOverviewPage() {
     <>
       <div className="dash-head" style={{ padding: "0 0 20px" }}>
         <div>
-          <span className="eyebrow">Administration</span>
-          <h1 className="admin-title" style={{ marginTop: 8 }}>
-            Platform overview
-          </h1>
+          <h1 className="admin-title">Platform overview</h1>
           <p className="admin-sub">
             Review new reports, verify claims, and keep the registry accurate.
           </p>

@@ -67,9 +67,14 @@ export function ReportForm({ type }: { type: "Lost" | "Found" }) {
   return (
     <form action={formAction} className="form-card" encType="multipart/form-data" noValidate key={formKey}>
       <div className="form-head">
-        <span className={`chip ${isLost ? "chip-lost" : "chip-found"}`}>
-          {isLost ? "Lost item report" : "Found item report"}
-        </span>
+        <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
+          <span className={`chip ${isLost ? "chip-lost" : "chip-found"}`}>
+            {isLost ? "Lost item report" : "Found item report"}
+          </span>
+          <Link href={isLost ? "/report/found" : "/report/lost"} className="link-quiet small">
+            {isLost ? "Found something instead?" : "Lost something instead?"}
+          </Link>
+        </div>
         <h1>{isLost ? "Report something you lost" : "Report something you found"}</h1>
         <p>
           {isLost

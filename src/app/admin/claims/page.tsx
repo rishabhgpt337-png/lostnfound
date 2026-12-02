@@ -18,10 +18,7 @@ export default async function AdminClaimsPage() {
     <>
       <div className="dash-head" style={{ padding: "0 0 20px" }}>
         <div>
-          <span className="eyebrow">Ownership</span>
-          <h1 className="admin-title" style={{ marginTop: 8 }}>
-            Claims
-          </h1>
+          <h1 className="admin-title">Claims</h1>
           <p className="admin-sub">
             Verify that the claimant knows something only the owner would. Approving a claim releases
             contact details and declines every other pending claim on that item.

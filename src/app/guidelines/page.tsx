@@ -10,11 +10,8 @@ export const metadata: Metadata = {
 
 export default function GuidelinesPage() {
   return (
-    <div className="wrap-narrow" style={{ paddingTop: 44, paddingBottom: 24 }}>
-      <span className="eyebrow">Registry handbook</span>
-      <h1 className="page-title" style={{ marginTop: 12 }}>
-        Claim &amp; safety guidelines
-      </h1>
+    <div className="wrap-narrow" style={{ paddingTop: 40, paddingBottom: 24 }}>
+      <h1 className="page-title">Claim &amp; safety guidelines</h1>
       <p className="page-sub">
         The registry only works if it is trustworthy. These are the rules every student, finder and
         moderator follows. They are short on purpose.

@@ -34,8 +34,7 @@ export function AuthAside({
 }) {
   return (
     <aside className="auth-aside">
-      <span className="eyebrow">Why sign in</span>
-      <h2 style={{ marginTop: 12 }}>{title}</h2>
+      <h2>{title}</h2>
       <p className="page-sub" style={{ marginTop: 10 }}>
         {intro}
       </p>

@@ -27,10 +27,7 @@ export default async function AdminItemsPage({
     <>
       <div className="dash-head" style={{ padding: "0 0 20px" }}>
         <div>
-          <span className="eyebrow">Moderation</span>
-          <h1 className="admin-title" style={{ marginTop: 8 }}>
-            Reports
-          </h1>
+          <h1 className="admin-title">Reports</h1>
           <p className="admin-sub">
             Approve, reject or archive reports. Rejected listings are hidden immediately.
           </p>

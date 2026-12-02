@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Icon } from "./Icon";
+import { BrandMark, Icon } from "./Icon";
 import { initials } from "@/lib/format";
 import { logoutAction } from "@/app/actions/auth";
 import type { SessionUser } from "@/lib/types";
@@ -15,9 +15,9 @@ const LINKS = [
 ];
 
 function isActive(pathname: string, href: string) {
-  const base = href.split("?")[0];
-  if (base === "/items") return pathname === "/items" || pathname.startsWith("/items/");
-  return pathname === base;
+  if (href.includes("?")) return false;
+  if (href === "/items") return pathname === "/items" || pathname.startsWith("/items/");
+  return pathname === href;
 }
 
 export function SiteHeader({ user }: { user: SessionUser | null }) {
@@ -27,12 +27,10 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
     <header className="site-header">
       <div className="wrap header-inner">
         <Link href="/" className="brand" aria-label="Campus Lost and Found — home">
-          <span className="brand-mark" aria-hidden="true">
-            L&amp;F
-          </span>
+          <BrandMark size={32} />
           <span className="brand-text">
             <span className="brand-name">Campus Lost &amp; Found</span>
-            <span className="brand-eyebrow">Student Services Registry</span>
+            <span className="brand-sub">Student Services</span>
           </span>
         </Link>
 
@@ -63,7 +61,7 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
                 {user.name.split(" ")[0]}
               </Link>
               <Link href="/report/lost" className="btn btn-primary btn-sm hide-sm">
-                <Icon name="plus" size={15} /> Report
+                <Icon name="plus" size={15} /> Report item
               </Link>
             </>
           ) : (
@@ -72,7 +70,7 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
                 Sign in
               </Link>
               <Link href="/report/lost" className="btn btn-primary btn-sm hide-sm">
-                Report an item
+                Report item
               </Link>
             </>
           )}
@@ -101,7 +99,8 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
                 <>
                   <Link href="/login">Sign in</Link>
                   <Link href="/register">Create an account</Link>
-                  <Link href="/report/lost">Report an item</Link>
+                  <Link href="/report/lost">Report a lost item</Link>
+                  <Link href="/report/found">Report a found item</Link>
                 </>
               )}
             </div>

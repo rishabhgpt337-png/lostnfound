@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Icon } from "./Icon";
+import { BrandMark, Icon } from "./Icon";
 import { SITE } from "@/lib/constants";
 
 export function SiteFooter() {
@@ -7,9 +7,7 @@ export function SiteFooter() {
     <footer className="site-footer">
       <div className="wrap footer-grid">
         <div className="footer-brand">
-          <span className="brand-mark" aria-hidden="true">
-            L&amp;F
-          </span>
+          <BrandMark size={30} />
           <div>
             <span className="brand-name">{SITE.name}</span>
             <p>
@@ -38,7 +36,7 @@ export function SiteFooter() {
         </div>
 
         <div className="footer-col">
-          <h3>Using the registry</h3>
+          <h3>Help &amp; policy</h3>
           <ul>
             <li>
               <Link href="/guidelines">Claim &amp; safety guidelines</Link>
@@ -58,7 +56,7 @@ export function SiteFooter() {
 
       <div className="wrap footer-bottom">
         <span>
-          © {new Date().getFullYear()} {SITE.institution}. Managed with the Student Council.
+          © {new Date().getFullYear()} {SITE.institution}. Managed with Student Services.
         </span>
         <span className="row" style={{ gap: 6 }}>
           <Icon name="shield" size={13} /> Contact details are never shown publicly.

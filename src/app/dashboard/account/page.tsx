@@ -23,11 +23,8 @@ export default async function AccountPage() {
         <span style={{ color: "var(--ink)" }}>Account</span>
       </nav>
 
-      <div style={{ paddingTop: 24 }}>
-        <span className="eyebrow">Account settings</span>
-        <h1 className="page-title" style={{ marginTop: 10 }}>
-          Your details
-        </h1>
+      <div style={{ paddingTop: 22 }}>
+        <h1 className="page-title">Account settings</h1>
         <p className="page-sub">
           Keep your contact details current so a handover can be arranged without delays.
         </p>

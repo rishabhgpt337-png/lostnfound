@@ -69,10 +69,7 @@ export default async function ItemsPage({
     <div className="wrap">
       <div className="page-head">
         <div>
-          <span className="eyebrow">The registry</span>
-          <h1 className="page-title" style={{ marginTop: 10 }}>
-            Browse lost &amp; found
-          </h1>
+          <h1 className="page-title">Browse lost &amp; found</h1>
           <p className="page-sub">
             Every approved report in one place. Search by item, place, or description — or narrow it
             down by category and date.
@@ -80,10 +77,10 @@ export default async function ItemsPage({
         </div>
         <div className="quick-report-btns row">
           <Link href="/report/lost" className="btn btn-primary btn-sm">
-            <span className="chip chip-lost" style={{ marginLeft: -4 }}>Lost</span> Report
+            Report lost
           </Link>
           <Link href="/report/found" className="btn btn-outline btn-sm">
-            <span className="chip chip-found" style={{ marginLeft: -4 }}>Found</span> Report
+            Report found
           </Link>
         </div>
       </div>
@@ -147,8 +144,8 @@ export default async function ItemsPage({
           )}
         </span>
         {result.total > 0 ? (
-          <span className="mono" style={{ fontSize: 11, letterSpacing: "0.04em" }}>
-            {result.total} {result.total === 1 ? "MATCH" : "MATCHES"}
+          <span className="small muted" style={{ fontVariantNumeric: "tabular-nums" }}>
+            Page {result.page} of {result.pages}
           </span>
         ) : null}
       </div>
@@ -157,6 +154,7 @@ export default async function ItemsPage({
         <EmptyState
           icon="search"
           title={hasFilters ? "No reports match those filters" : "No reports here yet"}
+          headingAs="h2"
           action={
             hasFilters
               ? { href: "/items", label: "Clear all filters" }
@@ -170,7 +168,7 @@ export default async function ItemsPage({
       ) : (
         <div className="grid-items">
           {result.items.map((item) => (
-            <ItemCard key={item.id} item={item} />
+            <ItemCard key={item.id} item={item} headingAs="h2" />
           ))}
         </div>
       )}

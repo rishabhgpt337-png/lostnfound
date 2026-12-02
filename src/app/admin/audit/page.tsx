@@ -13,10 +13,7 @@ export default async function AdminAuditPage() {
     <>
       <div className="dash-head" style={{ padding: "0 0 20px" }}>
         <div>
-          <span className="eyebrow">Accountability</span>
-          <h1 className="admin-title" style={{ marginTop: 8 }}>
-            Audit log
-          </h1>
+          <h1 className="admin-title">Audit log</h1>
           <p className="admin-sub">
             The last 150 actions across the registry. Entries are append-only and cannot be edited.
           </p>

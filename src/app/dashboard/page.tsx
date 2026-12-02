@@ -15,6 +15,16 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+function nextStepLabel(status: string, claimCount: number): string {
+  if (status === "pending") return "Waiting for moderator approval";
+  if (status === "rejected") return "Declined by moderator — you can withdraw it";
+  if (status === "claimed") return "Handover approved — mark recovered after meetup";
+  if (status === "recovered") return "Returned and closed";
+  if (status === "archived") return "Archived";
+  if (claimCount > 0) return `Review ${claimCount} pending claim${claimCount === 1 ? "" : "s"}`;
+  return "Live in registry — awaiting a match";
+}
+
 export default async function DashboardPage({
   searchParams,
 }: {
@@ -38,10 +48,7 @@ export default async function DashboardPage({
     <div className="wrap">
       <div className="dash-head">
         <div>
-          <span className="eyebrow">Student dashboard</span>
-          <h1 className="page-title" style={{ marginTop: 10 }}>
-            {user.name.split(" ")[0]}&rsquo;s reports
-          </h1>
+          <h1 className="page-title">{user.name.split(" ")[0]}&rsquo;s reports</h1>
           <p className="page-sub">
             Everything you have listed, and every claim you have made — in one place.
           </p>
@@ -144,6 +151,9 @@ export default async function DashboardPage({
                     </td>
                     <td>
                       <StatusChip status={item.status} />
+                      <div className="cell-sub">
+                        {nextStepLabel(item.status, item.claim_count)}
+                      </div>
                     </td>
                     <td>
                       {item.claim_count > 0 ? (
