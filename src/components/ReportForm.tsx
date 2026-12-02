@@ -260,7 +260,7 @@ export function ReportForm({ type }: { type: "Lost" | "Found" }) {
 
         <div className="field">
           <label className="label" htmlFor={`${type}-image`}>
-            <span>Photo (optional, up to 5 MB)</span>
+            <span>Photo (optional, up to 4 MB)</span>
           </label>
           <div className="upload-box">
             <input

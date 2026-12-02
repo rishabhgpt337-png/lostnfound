@@ -2,7 +2,7 @@
 
 A student-run lost-and-found registry for a college campus. Reports are moderated, ownership claims are verified, and personal contact details are never public.
 
-Built with Next.js 15 (App Router), React 19, TypeScript, and SQLite through Node's built-in `node:sqlite` — no external database, no paid services, nothing to configure beyond a `.env.local`.
+Built with Next.js 15 (App Router), React 19, TypeScript, **Supabase PostgreSQL**, and **Supabase Storage** — ready for serverless deployment on **Vercel**.
 
 ---
 
@@ -31,14 +31,33 @@ Built with Next.js 15 (App Router), React 19, TypeScript, and SQLite through Nod
 - Rate limiting and honeypot fields on auth and report forms.
 - 5 failed sign-ins lock the account for 15 minutes.
 - Contact details are exchanged only after a claim is approved.
-- Photos are validated by magic bytes, size-capped, renamed randomly, and served through a safe route.
+- Photos are validated by magic bytes, size-capped (4 MB), renamed randomly, stored in a private Supabase Storage bucket, and served through `/api/uploads/[name]` with strict sandbox headers.
+- Row Level Security (RLS) denies all direct anonymous/authenticated PostgREST & Storage bucket access so sensitive tables and files can only be accessed through authenticated server logic.
 
 ---
 
 ## Requirements
 
-- **Node.js 24 or newer** (uses the built-in `node:sqlite` module; tested on Node 24.22).
+- **Node.js 20 or newer** (compatible with Vercel Node 20/22/24).
 - npm.
+- A **Supabase** project (free tier works).
+
+---
+
+## Supabase setup
+
+1. Create a project at [supabase.com](https://supabase.com).
+2. Open the **SQL Editor** in your Supabase dashboard and run [`supabase/migrations/001_initial_schema.sql`](./supabase/migrations/001_initial_schema.sql).
+   This creates:
+   - Tables (`users`, `sessions`, `items`, `claims`, `flags`, `audit_log`) with foreign keys and indexes
+   - Read views (`items_with_reporter`, `claims_with_people`, `flags_with_people`, `audit_log_with_actor`)
+   - Transactional & aggregate RPCs (`approve_claim_tx`, `get_platform_stats`, `get_tab_counts`, `get_admin_users`)
+   - Row Level Security (RLS) policies locking down direct client access
+   - Private Storage bucket `item-photos` with restrictive upload/read/delete policies
+3. Copy your project credentials from **Project Settings → API**:
+   - **Project URL** → `NEXT_PUBLIC_SUPABASE_URL`
+   - **anon / public key** → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - **service_role key** → `SUPABASE_SERVICE_ROLE_KEY` (**server-only — never expose to the browser**)
 
 ---
 
@@ -50,11 +69,13 @@ cd lostnfound
 npm install
 ```
 
-Create `.env.local`:
+Copy `.env.example` to `.env.local` and fill in your Supabase keys:
 
 ```dotenv
-DATABASE_PATH=./data/app.db
-UPLOAD_DIR=./data/uploads
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+SUPABASE_STORAGE_BUCKET=item-photos
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
 
 # Leave blank to accept any email domain. Set to restrict registration,
@@ -71,9 +92,10 @@ STALE_AFTER_DAYS=45
 SEED_ADMIN_NAME=Registry Administrator
 SEED_ADMIN_EMAIL=admin@campus.edu
 SEED_ADMIN_PASSWORD=Registry@2026
+SEED_DEMO_DATA=true
 ```
 
-Seed the database (creates tables, the administrator, and a small demo dataset):
+Seed the database (creates the administrator and optional demo dataset):
 
 ```bash
 npm run seed
@@ -89,7 +111,7 @@ npm start        # production server
 
 ### Demo data
 
-`npm run seed` is safe to re-run: it adds the admin only if missing, and seeds demo items only when the items table is empty.
+`npm run seed` is safe to re-run: it adds the admin only if missing, and seeds demo items only when the `items` table is empty.
 
 | Account | Password | Role |
 | --- | --- | --- |
@@ -117,8 +139,10 @@ This deletes all rows (including real users) — it is guarded so it cannot run 
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DATABASE_PATH` | `./data/app.db` | SQLite file. WAL mode is enabled; back up the file to back up the registry. |
-| `UPLOAD_DIR` | `./data/uploads` | Where item photos are written. Mount a persistent volume here in production. |
+| `NEXT_PUBLIC_SUPABASE_URL` | *(required)* | Supabase Project URL. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | *(required)* | Supabase public anon key. |
+| `SUPABASE_SERVICE_ROLE_KEY` | *(required, server-only)* | Supabase service role key used exclusively on the server. |
+| `SUPABASE_STORAGE_BUCKET` | `item-photos` | Private Supabase Storage bucket for item photos. |
 | `NEXT_PUBLIC_SITE_URL` | `http://localhost:3000` | Canonical site URL used in metadata and links. |
 | `ALLOWED_EMAIL_DOMAINS` | *(empty)* | Comma-separated allow-list for registration. Empty accepts any domain. |
 | `REQUIRE_REPORT_APPROVAL` | `true` | New reports wait for a moderator. Set `false` only if you want an unmoderated board. |
@@ -130,57 +154,38 @@ This deletes all rows (including real users) — it is guarded so it cannot run 
 
 ## Security model
 
-- **Authentication** — custom session auth: `scrypt` password hashing with per-password salts, random 256-bit session tokens stored only as SHA-256 hashes, `httpOnly` `SameSite=Lax` cookies with a 7-day expiry, and a `Secure` flag derived from the forwarded protocol.
-- **Authorisation** — every server action and page re-checks the session against the database. Admin actions call `requireAdmin()`; owner-only actions verify the reporter or claimant server-side. The middleware only short-circuits unauthenticated page requests; it is not the security boundary.
-- **Input handling** — all writes are validated and length-limited on the server. Uploads are sniffed by magic bytes (JPG/PNG/WebP/GIF), capped at 5 MB, and stored under random hex names.
+- **Authentication** — custom session auth: `scrypt` password hashing with per-password salts, random 256-bit session tokens stored only as SHA-256 hashes in Supabase PostgreSQL, `httpOnly` `SameSite=Lax` cookies with a 7-day expiry, and a `Secure` flag derived from the forwarded protocol.
+- **Authorisation** — every server action and page re-checks the session against PostgreSQL. Admin actions call `requireAdmin()`; owner-only actions verify the reporter or claimant server-side. The middleware only short-circuits unauthenticated page requests; it is not the security boundary.
+- **Database isolation (RLS)** — Row Level Security is enabled on all tables and direct `anon`/`authenticated` PostgREST & Storage access is denied, preventing client-side queries against sensitive columns (`password_hash`, `secret_detail`, `proof`, `phone`, `email`).
+- **Input handling** — all writes are validated and length-limited on the server. Uploads are sniffed by magic bytes (JPG/PNG/WebP/GIF), capped at 4 MB, stored under random hex names in a private Supabase Storage bucket, and delivered with `Content-Security-Policy: default-src 'none'; sandbox`.
 - **Privacy** — public pages show the reporter's first name and surname initial only. Email, phone, private detail, and claim proofs are visible to the owner, the reviewer, and admins.
-- **Abuse controls** — in-memory per-IP/user rate limiting, login lockout, honeypot fields, duplicate warnings, and a flagging flow for students.
+- **Abuse controls** — per-instance rate limiting, DB-backed login lockout, honeypot fields, duplicate warnings, and a flagging flow for students.
 - **Headers** — CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, Referrer-Policy, Permissions-Policy, HSTS, and no `X-Powered-By`.
 - **Audit log** — sign-ins, reports, claims, moderation actions, and account changes are recorded with actor, target, and timestamp. Entries are append-only.
 
-### Deployment
+---
 
-**Vercel does not work for this app.** Two hard blockers: `node:sqlite` is not available unflagged on Vercel's Node 22 runtime, and Vercel's filesystem is read-only except an ephemeral `/tmp`, so the SQLite file and uploaded photos cannot persist. You need a host with a persistent disk.
+## Deploying to Vercel
 
-#### Render (recommended)
-
-The repository includes `render.yaml`, which provisions a Node web service with a 1 GB disk mounted at `/var/data`.
-
-1. Push the repo and create a new **Blueprint** in Render pointing at it.
-2. When prompted, fill in:
-   - `SEED_ADMIN_EMAIL` — the first administrator's email.
-   - `SEED_ADMIN_PASSWORD` — a strong password (12+ characters).
-   - `ALLOWED_EMAIL_DOMAINS` — your college domain, e.g. `college.edu`.
-   - `NEXT_PUBLIC_SITE_URL` — the service URL Render gives you, e.g. `https://campus-lost-found.onrender.com`.
-3. Deploy. The start command runs `npm run seed` (idempotent, admin only because `SEED_DEMO_DATA=false`) and then `npm start`.
-
-Notes:
-
-- **A persistent disk requires a paid instance** (Starter or higher, roughly $7/month). The free plan has an ephemeral filesystem — reports and photos would be lost on every deploy or restart.
-- Pick the region closest to campus (the blueprint uses `singapore`; change to `oregon`, `ohio`, `virginia`, or `frankfurt` if that is closer).
-- Back up `/var/data` or copy `app.db` periodically. Losing the disk loses the registry.
-- If you change `SEED_ADMIN_PASSWORD` later, the seed does not overwrite the existing administrator's password. Use the dashboard password form instead.
-
-#### Any VPS or a college server
-
-```bash
-npm ci
-npm run build
-DATABASE_PATH=/srv/lostfound/app.db UPLOAD_DIR=/srv/lostfound/uploads npm run seed
-DATABASE_PATH=/srv/lostfound/app.db UPLOAD_DIR=/srv/lostfound/uploads npm start
-```
-
-Put it behind nginx/Caddy with TLS; the proxy must set `X-Forwarded-Proto` so session cookies are marked `Secure`. Use a process manager (systemd, pm2) to restart on boot.
-
-#### Scaling
-
-This build assumes a single Node process. SQLite and in-memory rate limiting do not coordinate across instances. If you need more than one, move sessions/limits to Redis and the database to Postgres.
+1. Apply [`supabase/migrations/001_initial_schema.sql`](./supabase/migrations/001_initial_schema.sql) to your Supabase project.
+2. Push this repository to GitHub and import it in [Vercel](https://vercel.com).
+3. Add the environment variables in Vercel (**Project Settings → Environment Variables**):
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY` (keep secret — never expose client-side)
+   - `SUPABASE_STORAGE_BUCKET=item-photos`
+   - `NEXT_PUBLIC_SITE_URL=https://your-app.vercel.app`
+   - `ALLOWED_EMAIL_DOMAINS=yourcollege.edu` (optional)
+   - `REQUIRE_REPORT_APPROVAL=true`
+4. Deploy! After deployment (or locally against the production Supabase env), run `SEED_DEMO_DATA=false SEED_ADMIN_PASSWORD=<strong-password> npm run seed` once to create the initial admin account.
 
 ---
 
 ## Project layout
 
 ```
+supabase/
+  migrations/                PostgreSQL schema, views, RPCs, RLS, Storage bucket
 src/
   app/
     page.tsx                 home
@@ -190,14 +195,13 @@ src/
     dashboard/               student reports, claims, account
     admin/                   moderation, claims, flags, users, audit
     actions/                 server actions (auth, items, claims, admin)
-    api/uploads/[name]/      safe image delivery
-    api/health/              database health check
+    api/uploads/[name]/      safe image delivery from Supabase Storage
+    api/health/              Supabase database health check
   components/                UI, forms, nav, cards
-  lib/                       db, auth, validation, queries, storage
+  lib/                       db (Supabase), auth, validation, queries, storage
 scripts/
   seed.ts                    bootstrap admin + demo data
   e2e.mjs                    browser end-to-end checks
-data/                        SQLite database and uploads (gitignored)
 ```
 
 ---
@@ -209,5 +213,3 @@ npm run typecheck   # TypeScript
 npm run build       # production build
 npm run e2e         # Playwright-driven browser tests (needs the server running)
 ```
-
-`npm run e2e` expects a seeded database and a production server on `http://localhost:3000` (override with `E2E_BASE_URL`). It registers a student, uploads a photo, walks a report through moderation, submits and approves a claim, marks it recovered, checks duplicate warnings, exercises admin pages, verifies access control and security headers, and captures desktop/mobile screenshots in `screenshots/`.

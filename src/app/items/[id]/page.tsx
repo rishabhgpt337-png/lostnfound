@@ -6,7 +6,7 @@ import { StatusChip, TypeChip } from "@/components/Badges";
 import { ClaimForm, FlagForm } from "@/components/ItemInteractions";
 import { Alert } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
-import { formatDate, publicName, timeAgo } from "@/lib/format";
+import { formatDate, imageUrl, publicName, timeAgo } from "@/lib/format";
 import { contactFor, findItem, myClaimOnItem } from "@/lib/items";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +18,7 @@ interface Props {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const item = findItem(id);
+  const item = await findItem(id);
   if (!item) return { title: "Item not found" };
   return {
     title: item.title,
@@ -30,17 +30,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ItemDetailPage({ params, searchParams }: Props) {
   const { id } = await params;
   const { created } = await searchParams;
-  const item = findItem(id);
+  const [item, user] = await Promise.all([findItem(id), getCurrentUser()]);
   if (!item) notFound();
 
-  const user = await getCurrentUser();
   const isOwner = user?.id === item.reporter_id;
   const isAdmin = user?.role === "admin";
 
   const hidden = ["pending", "rejected", "archived"].includes(item.status);
   if (hidden && !isOwner && !isAdmin) notFound();
 
-  const myClaim = user && !isOwner ? myClaimOnItem(item.id, user.id) : null;
+  const myClaim = user && !isOwner ? await myClaimOnItem(item.id, user.id) : null;
   const contactVisible =
     Boolean(user) &&
     ["claimed", "recovered"].includes(item.status) &&
@@ -48,7 +47,7 @@ export default async function ItemDetailPage({ params, searchParams }: Props) {
 
   const counterpartyId =
     user && item.claimed_by && user.id === item.claimed_by ? item.reporter_id : item.claimed_by;
-  const contact = contactVisible && counterpartyId ? contactFor(counterpartyId) : null;
+  const contact = contactVisible && counterpartyId ? await contactFor(counterpartyId) : null;
 
   const showPrivateDetail = isOwner || isAdmin || (myClaim?.status === "approved");
 
@@ -83,7 +82,7 @@ export default async function ItemDetailPage({ params, searchParams }: Props) {
           <div className="detail-media" style={{ marginTop: 18 }}>
             {item.image_path ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={`/api/uploads/${item.image_path}`} alt={item.title} />
+              <img src={imageUrl(item.image_path)} alt={item.title} />
             ) : (
               <div className="card-placeholder">
                 <Icon name="tag" size={34} />

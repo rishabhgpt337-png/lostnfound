@@ -5,15 +5,15 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { audit, requireUser } from "@/lib/auth";
 import { approvalRequired, FLAG_REASONS } from "@/lib/constants";
-import { execute, newId, nowIso, queryOne } from "@/lib/db";
+import { getSupabaseAdmin, newId, nowIso } from "@/lib/db";
 import { findItemForOwner, findPossibleDuplicates } from "@/lib/items";
 import { clientKey, rateLimit, requestIp } from "@/lib/rate-limit";
 import { deleteImage, saveImage, validateImageFile } from "@/lib/storage";
 import { cleanText, parseItemForm, validateItem } from "@/lib/validation";
 import type { ActionState } from "@/lib/forms";
-import type { ItemRow } from "@/lib/types";
+import type { ItemWithReporter } from "@/lib/types";
 
-function duplicateRefs(items: ReturnType<typeof findPossibleDuplicates>) {
+function duplicateRefs(items: ItemWithReporter[]) {
   return items.map((item) => ({
     id: item.id,
     title: item.title,
@@ -77,7 +77,7 @@ export async function createItemAction(
 
   const force = formData.get("force") === "1";
   if (!force) {
-    const duplicates = findPossibleDuplicates(input.type, input.title, input.category);
+    const duplicates = await findPossibleDuplicates(input.type, input.title, input.category);
     if (duplicates.length > 0) {
       return {
         error:
@@ -98,7 +98,7 @@ export async function createItemAction(
   let imageName = "";
   if (image.ok && image.buffer && image.ext) {
     try {
-      imageName = await saveImage(image.buffer, image.ext);
+      imageName = await saveImage(image.buffer, image.ext, image.contentType);
     } catch {
       return { error: "The photo could not be stored. Try a smaller image, or submit without one." };
     }
@@ -108,29 +108,28 @@ export async function createItemAction(
   const now = nowIso();
   const needsApproval = approvalRequired();
 
-  execute(
-    `INSERT INTO items
-       (id, type, title, category, description, secret_detail, location, occurred_on,
-        status, reporter_id, image_path, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      id,
-      input.type,
-      input.title,
-      input.category,
-      input.description,
-      input.secretDetail,
-      input.location,
-      input.occurredOn,
-      needsApproval ? "pending" : "active",
-      user.id,
-      imageName,
-      now,
-      now,
-    ],
-  );
+  const { error: insertError } = await getSupabaseAdmin().from("items").insert({
+    id,
+    type: input.type,
+    title: input.title,
+    category: input.category,
+    description: input.description,
+    secret_detail: input.secretDetail,
+    location: input.location,
+    occurred_on: input.occurredOn,
+    status: needsApproval ? "pending" : "active",
+    reporter_id: user.id,
+    image_path: imageName,
+    created_at: now,
+    updated_at: now,
+  });
 
-  audit(user.id, "item.created", "item", id, `${input.type}: ${input.title}`);
+  if (insertError) {
+    if (imageName) await deleteImage(imageName);
+    return { error: "Could not save your report right now. Please try again." };
+  }
+
+  await audit(user.id, "item.created", "item", id, `${input.type}: ${input.title}`);
   revalidatePath("/");
   revalidatePath("/items");
   revalidatePath("/dashboard");
@@ -141,17 +140,20 @@ export async function createItemAction(
 export async function markRecoveredAction(formData: FormData): Promise<void> {
   const itemId = cleanText(formData.get("itemId"), 40);
   const user = await requireUser();
-  const item = findItemForOwner(itemId, user.id, user.role === "admin");
+  const item = await findItemForOwner(itemId, user.id, user.role === "admin");
   if (!item) return;
 
   if (!["active", "claimed"].includes(item.status)) return;
 
-  execute("UPDATE items SET status = 'recovered', recovered_at = ?, updated_at = ? WHERE id = ?", [
-    nowIso(),
-    nowIso(),
-    item.id,
-  ]);
-  audit(user.id, "item.recovered", "item", item.id, item.title);
+  const now = nowIso();
+  const { error } = await getSupabaseAdmin()
+    .from("items")
+    .update({ status: "recovered", recovered_at: now, updated_at: now })
+    .eq("id", item.id);
+
+  if (error) return;
+
+  await audit(user.id, "item.recovered", "item", item.id, item.title);
   revalidatePath("/");
   revalidatePath("/items");
   revalidatePath(`/items/${item.id}`);
@@ -163,13 +165,20 @@ export async function markRecoveredAction(formData: FormData): Promise<void> {
 export async function deleteOwnReportAction(formData: FormData): Promise<void> {
   const itemId = cleanText(formData.get("itemId"), 40);
   const user = await requireUser();
-  const item = findItemForOwner(itemId, user.id, false);
+  const item = await findItemForOwner(itemId, user.id, false);
   if (!item) return;
   if (!["pending", "rejected"].includes(item.status)) return;
 
-  execute("DELETE FROM items WHERE id = ?", [item.id]);
+  const { error } = await getSupabaseAdmin()
+    .from("items")
+    .delete()
+    .eq("id", item.id)
+    .eq("reporter_id", user.id);
+
+  if (error) return;
+
   if (item.image_path) await deleteImage(item.image_path);
-  audit(user.id, "item.withdrawn", "item", item.id, item.title);
+  await audit(user.id, "item.withdrawn", "item", item.id, item.title);
   revalidatePath("/dashboard");
   redirect("/dashboard?withdrawn=1");
 }
@@ -192,23 +201,42 @@ export async function flagItemAction(
     return { fieldErrors: { reason: "Choose a reason for the report." } };
   }
 
-  const item = queryOne<ItemRow>("SELECT * FROM items WHERE id = ?", [itemId]);
+  const db = getSupabaseAdmin();
+  const { data: item } = await db
+    .from("items")
+    .select("id")
+    .eq("id", itemId)
+    .maybeSingle<{ id: string }>();
+
   if (!item) return { error: "That listing no longer exists." };
 
-  const existing = queryOne<{ id: string }>(
-    "SELECT id FROM flags WHERE item_id = ? AND reporter_id = ? AND status = 'open'",
-    [itemId, user.id],
-  );
+  const { data: existing } = await db
+    .from("flags")
+    .select("id")
+    .eq("item_id", itemId)
+    .eq("reporter_id", user.id)
+    .eq("status", "open")
+    .maybeSingle<{ id: string }>();
+
   if (existing) {
     return { success: "This listing is already with the moderators. Thank you." };
   }
 
-  execute(
-    `INSERT INTO flags (id, item_id, reporter_id, reason, note, status, created_at)
-     VALUES (?, ?, ?, ?, ?, 'open', ?)`,
-    [newId(), itemId, user.id, reason, note, nowIso()],
-  );
-  audit(user.id, "flag.created", "item", itemId, reason);
+  const { error } = await db.from("flags").insert({
+    id: newId(),
+    item_id: itemId,
+    reporter_id: user.id,
+    reason,
+    note,
+    status: "open",
+    created_at: nowIso(),
+  });
+
+  if (error) {
+    return { error: "Could not submit your flag right now. Please try again." };
+  }
+
+  await audit(user.id, "flag.created", "item", itemId, reason);
   revalidatePath("/admin/flags");
   return { success: "Reported to the moderators. Thank you for keeping the registry clean." };
 }

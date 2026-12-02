@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminFlagsPage() {
   await requireAdmin();
-  const flags = adminFlags();
+  const flags = await adminFlags();
 
   return (
     <>

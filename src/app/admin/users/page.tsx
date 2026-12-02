@@ -17,7 +17,7 @@ export default async function AdminUsersPage({
   const admin = await requireAdmin();
   const params = await searchParams;
   const q = params.q ?? "";
-  const users = adminUsers(q);
+  const users = await adminUsers(q);
 
   return (
     <>

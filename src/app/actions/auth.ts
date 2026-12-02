@@ -8,13 +8,14 @@ import {
   authenticate,
   createSession,
   destroySession,
+  getCurrentSessionId,
   getCurrentUser,
   hashPassword,
   requireUser,
   safeNextPath,
   verifyPassword,
 } from "@/lib/auth";
-import { execute, newId, nowIso, queryOne } from "@/lib/db";
+import { escapeLike, getSupabaseAdmin, newId, nowIso } from "@/lib/db";
 import { clientKey, rateLimit, requestIp } from "@/lib/rate-limit";
 import {
   cleanText,
@@ -82,9 +83,16 @@ export async function registerAction(
     return { fieldErrors, values: { name, email, department } };
   }
 
-  const existing = queryOne<{ id: string }>("SELECT id FROM users WHERE email = ? COLLATE NOCASE", [
-    email,
-  ]);
+  const db = getSupabaseAdmin();
+  const { data: existing, error: lookupError } = await db
+    .from("users")
+    .select("id")
+    .ilike("email", escapeLike(email))
+    .maybeSingle<{ id: string }>();
+
+  if (lookupError) {
+    return { error: "We could not verify your email right now. Please try again." };
+  }
   if (existing) {
     return {
       fieldErrors: { email: "An account with this email already exists. Try signing in instead." },
@@ -93,17 +101,28 @@ export async function registerAction(
   }
 
   const id = newId();
-  try {
-    execute(
-      `INSERT INTO users (id, name, email, password_hash, role, status, department, created_at)
-       VALUES (?, ?, ?, ?, 'student', 'active', ?, ?)`,
-      [id, name, email, hashPassword(password), department, nowIso()],
-    );
-  } catch {
+  const { error: insertError } = await db.from("users").insert({
+    id,
+    name,
+    email,
+    password_hash: hashPassword(password),
+    role: "student",
+    status: "active",
+    department,
+    created_at: nowIso(),
+  });
+
+  if (insertError) {
+    if (insertError.code === "23505") {
+      return {
+        fieldErrors: { email: "An account with this email already exists. Try signing in instead." },
+        values: { name, email, department },
+      };
+    }
     return { error: "We could not create the account. Please try again." };
   }
 
-  audit(id, "account.created", "user", id, "Self-registration");
+  await audit(id, "account.created", "user", id, "Self-registration");
   await createSession(id);
   revalidatePath("/", "layout");
   redirect(next);
@@ -128,21 +147,21 @@ export async function loginAction(
     return { error: "Enter your email and password.", values: { email } };
   }
 
-  const result = authenticate(email, password);
+  const result = await authenticate(email, password);
   if (!result.ok || !result.user) {
-    audit(null, "auth.login_failed", "user", "", email.slice(0, 100));
+    await audit(null, "auth.login_failed", "user", "", email.slice(0, 100));
     return { error: result.error ?? "Could not sign you in.", values: { email } };
   }
 
   await createSession(result.user.id);
-  audit(result.user.id, "auth.login", "user", result.user.id);
+  await audit(result.user.id, "auth.login", "user", result.user.id);
   revalidatePath("/", "layout");
   redirect(next);
 }
 
 export async function logoutAction(): Promise<void> {
   const user = await getCurrentUser();
-  if (user) audit(user.id, "auth.logout", "user", user.id);
+  if (user) await audit(user.id, "auth.logout", "user", user.id);
   await destroySession();
   revalidatePath("/", "layout");
   redirect("/");
@@ -168,13 +187,16 @@ export async function updateProfileAction(
     return { fieldErrors, values: { name, department, phone } };
   }
 
-  execute("UPDATE users SET name = ?, department = ?, phone = ? WHERE id = ?", [
-    name,
-    department,
-    phone,
-    user.id,
-  ]);
-  audit(user.id, "account.profile_updated", "user", user.id);
+  const { error } = await getSupabaseAdmin()
+    .from("users")
+    .update({ name, department, phone })
+    .eq("id", user.id);
+
+  if (error) {
+    return { error: "Could not save your contact details. Please try again." };
+  }
+
+  await audit(user.id, "account.profile_updated", "user", user.id);
   revalidatePath("/", "layout");
   return { success: "Contact details saved." };
 }
@@ -194,8 +216,14 @@ export async function changePasswordAction(
     ? String(formData.get("confirmPassword"))
     : "";
 
-  const row = queryOne<UserRow>("SELECT * FROM users WHERE id = ?", [user.id]);
-  if (!row) return { error: "Account not found." };
+  const db = getSupabaseAdmin();
+  const { data: row, error: lookupError } = await db
+    .from("users")
+    .select("*")
+    .eq("id", user.id)
+    .maybeSingle<UserRow>();
+
+  if (lookupError || !row) return { error: "Account not found." };
 
   if (!verifyPassword(current, row.password_hash)) {
     return { fieldErrors: { currentPassword: "That is not your current password." } };
@@ -209,9 +237,31 @@ export async function changePasswordAction(
     return { fieldErrors: { newPassword: "Choose a password you have not used here before." } };
   }
 
-  execute("UPDATE users SET password_hash = ? WHERE id = ?", [hashPassword(nextPassword), user.id]);
+  const { error: updateError } = await db
+    .from("users")
+    .update({ password_hash: hashPassword(nextPassword) })
+    .eq("id", user.id);
+
+  if (updateError) {
+    return { error: "Could not update your password. Please try again." };
+  }
+
   // Sign out other devices, keep this session.
-  execute("DELETE FROM sessions WHERE user_id = ? AND created_at < ?", [user.id, nowIso()]);
-  audit(user.id, "account.password_changed", "user", user.id);
+  const currentSessionId = await getCurrentSessionId();
+  if (currentSessionId) {
+    await db
+      .from("sessions")
+      .delete()
+      .eq("user_id", user.id)
+      .neq("id", currentSessionId);
+  } else {
+    await db
+      .from("sessions")
+      .delete()
+      .eq("user_id", user.id)
+      .lt("created_at", nowIso());
+  }
+
+  await audit(user.id, "account.password_changed", "user", user.id);
   return { success: "Password changed. Other devices have been signed out." };
 }

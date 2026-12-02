@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const [user, stats, recent] = await Promise.all([
     getCurrentUser(),
-    Promise.resolve(platformStats()),
-    Promise.resolve(recentPublicItems(6)),
+    platformStats(),
+    recentPublicItems(6),
   ]);
 
   const latest = recent.slice(0, 3);

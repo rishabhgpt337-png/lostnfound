@@ -11,11 +11,15 @@ export const dynamic = "force-dynamic";
 export default async function AdminOverviewPage() {
   await requireAdmin();
 
-  const stats = platformStats();
-  const pending = adminItems("pending").slice(0, 6);
-  const claims = pendingClaims(5);
-  const flags = adminFlags().slice(0, 4);
-  const audit = auditEntries(7);
+  const [stats, pendingAll, claims, flagsAll, audit] = await Promise.all([
+    platformStats(),
+    adminItems("pending"),
+    pendingClaims(5),
+    adminFlags(),
+    auditEntries(7),
+  ]);
+  const pending = pendingAll.slice(0, 6);
+  const flags = flagsAll.slice(0, 4);
 
   return (
     <>

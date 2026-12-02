@@ -2,7 +2,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { createHash, randomBytes } from "node:crypto";
-import { execute, nowIso, queryOne } from "./db";
+import { escapeLike, getSupabaseAdmin, nowIso, unwrapRelation } from "./db";
 import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "./password";
 import type { SessionUser, UserRow } from "./types";
 
@@ -17,7 +17,7 @@ export { hashPassword, verifyPassword };
 
 /* ----------------------------------------------------------------- sessions */
 
-function sessionIdFromToken(token: string): string {
+export function sessionIdFromToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
@@ -33,18 +33,32 @@ function toSessionUser(row: UserRow): SessionUser {
   };
 }
 
-export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+export async function getCurrentSessionId(): Promise<string | null> {
   const jar = await cookies();
   const token = jar.get(COOKIE_NAME)?.value;
   if (!token || token.length < 20) return null;
+  return sessionIdFromToken(token);
+}
 
-  const row = queryOne<UserRow>(
-    `SELECT u.* FROM sessions s
-       JOIN users u ON u.id = s.user_id
-      WHERE s.id = ? AND s.expires_at > ? AND u.status = 'active'`,
-    [sessionIdFromToken(token), nowIso()],
+export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+  const sessionId = await getCurrentSessionId();
+  if (!sessionId) return null;
+
+  const { data, error } = await getSupabaseAdmin()
+    .from("sessions")
+    .select("users!inner(*)")
+    .eq("id", sessionId)
+    .gt("expires_at", nowIso())
+    .eq("users.status", "active")
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to verify session: ${error.message}`);
+  }
+  const userRow = unwrapRelation(
+    (data as { users?: UserRow | UserRow[] } | null)?.users,
   );
-  return row ? toSessionUser(row) : null;
+  return userRow ? toSessionUser(userRow) : null;
 });
 
 export async function createSession(userId: string): Promise<void> {
@@ -54,18 +68,20 @@ export async function createSession(userId: string): Promise<void> {
   const secure = (h.get("x-forwarded-proto") ?? "http").split(",")[0].trim() === "https";
 
   const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
-  execute("DELETE FROM sessions WHERE expires_at <= ?", [nowIso()]);
-  execute(
-    `INSERT INTO sessions (id, user_id, created_at, expires_at, user_agent)
-     VALUES (?, ?, ?, ?, ?)`,
-    [
-      sessionIdFromToken(token),
-      userId,
-      nowIso(),
-      expires.toISOString(),
-      (h.get("user-agent") ?? "").slice(0, 200),
-    ],
-  );
+  const db = getSupabaseAdmin();
+
+  await db.from("sessions").delete().lte("expires_at", nowIso());
+
+  const { error } = await db.from("sessions").insert({
+    id: sessionIdFromToken(token),
+    user_id: userId,
+    created_at: nowIso(),
+    expires_at: expires.toISOString(),
+    user_agent: (h.get("user-agent") ?? "").slice(0, 200),
+  });
+  if (error) {
+    throw new Error(`Failed to create session: ${error.message}`);
+  }
 
   jar.set(COOKIE_NAME, token, {
     httpOnly: true,
@@ -80,7 +96,10 @@ export async function destroySession(): Promise<void> {
   const jar = await cookies();
   const token = jar.get(COOKIE_NAME)?.value;
   if (token) {
-    execute("DELETE FROM sessions WHERE id = ?", [sessionIdFromToken(token)]);
+    await getSupabaseAdmin()
+      .from("sessions")
+      .delete()
+      .eq("id", sessionIdFromToken(token));
   }
   jar.delete(COOKIE_NAME);
 }
@@ -122,8 +141,18 @@ export interface AuthResult {
   user?: UserRow;
 }
 
-export function authenticate(email: string, password: string): AuthResult {
-  const user = queryOne<UserRow>("SELECT * FROM users WHERE email = ? COLLATE NOCASE", [email]);
+export async function authenticate(email: string, password: string): Promise<AuthResult> {
+  const db = getSupabaseAdmin();
+  const { data: user, error } = await db
+    .from("users")
+    .select("*")
+    .ilike("email", escapeLike(email))
+    .maybeSingle<UserRow>();
+
+  if (error) {
+    throw new Error(`Authentication lookup failed: ${error.message}`);
+  }
+
   const now = nowIso();
 
   if (!user) {
@@ -131,7 +160,7 @@ export function authenticate(email: string, password: string): AuthResult {
     return { ok: false, error: "Email or password is incorrect." };
   }
 
-  if (user.locked_until && user.locked_until > now) {
+  if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
     const minutes = Math.max(
       1,
       Math.ceil((new Date(user.locked_until).getTime() - Date.now()) / 60000),
@@ -148,11 +177,14 @@ export function authenticate(email: string, password: string): AuthResult {
       attempts >= MAX_FAILED_ATTEMPTS
         ? new Date(Date.now() + LOCK_MINUTES * 60 * 1000).toISOString()
         : null;
-    execute("UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?", [
-      lock ? 0 : attempts,
-      lock,
-      user.id,
-    ]);
+    await db
+      .from("users")
+      .update({
+        failed_attempts: lock ? 0 : attempts,
+        locked_until: lock,
+      })
+      .eq("id", user.id);
+
     return {
       ok: false,
       error: lock
@@ -165,25 +197,36 @@ export function authenticate(email: string, password: string): AuthResult {
     return { ok: false, error: "This account has been suspended. Contact the student office." };
   }
 
-  execute(
-    "UPDATE users SET failed_attempts = 0, locked_until = NULL, last_login_at = ? WHERE id = ?",
-    [now, user.id],
-  );
+  await db
+    .from("users")
+    .update({
+      failed_attempts: 0,
+      locked_until: null,
+      last_login_at: now,
+    })
+    .eq("id", user.id);
+
   return { ok: true, user };
 }
 
 /* ------------------------------------------------------------------- audit */
 
-export function audit(
+export async function audit(
   actorId: string | null,
   action: string,
   targetType = "",
   targetId = "",
   meta = "",
-): void {
-  execute(
-    `INSERT INTO audit_log (actor_id, action, target_type, target_id, meta, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [actorId, action, targetType, targetId, meta.slice(0, 500), nowIso()],
-  );
+): Promise<void> {
+  const { error } = await getSupabaseAdmin().from("audit_log").insert({
+    actor_id: actorId,
+    action,
+    target_type: targetType,
+    target_id: targetId,
+    meta: meta.slice(0, 500),
+    created_at: nowIso(),
+  });
+  if (error) {
+    console.error("Failed to write audit log:", error.message);
+  }
 }

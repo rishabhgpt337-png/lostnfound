@@ -1,8 +1,9 @@
 /**
  * Lightweight in-process rate limiter.
  *
- * Good enough for a single campus server. If the app is ever scaled to
- * multiple instances, move this to Redis/Upstash — the call sites stay the same.
+ * Works per serverless/server instance as a first line of defense alongside
+ * database-backed account lockouts. For strict global rate limiting across
+ * Vercel regions/instances, back this with Upstash Redis.
  */
 
 interface Bucket {

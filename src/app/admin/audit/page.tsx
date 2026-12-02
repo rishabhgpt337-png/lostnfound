@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminAuditPage() {
   await requireAdmin();
-  const entries = auditEntries(150);
+  const entries = await auditEntries(150);
 
   return (
     <>

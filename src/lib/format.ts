@@ -60,3 +60,7 @@ export function isStale(createdAt: string, days: number): boolean {
 export function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
+
+export function imageUrl(name: string): string {
+  return name ? `/api/uploads/${name}` : "";
+}

@@ -1,12 +1,27 @@
-import { queryOne } from "@/lib/db";
+import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  try {
-    const row = queryOne<{ ok: number }>("SELECT 1 AS ok");
+  if (!isSupabaseConfigured()) {
     return Response.json(
-      { status: "ok", database: row?.ok === 1 ? "connected" : "unavailable", time: new Date().toISOString() },
+      { status: "error", database: "unconfigured" },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  try {
+    const { error } = await getSupabaseAdmin()
+      .from("users")
+      .select("id")
+      .limit(1);
+
+    if (error) {
+      throw error;
+    }
+
+    return Response.json(
+      { status: "ok", database: "connected", time: new Date().toISOString() },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch {

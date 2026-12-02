@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Icon } from "./Icon";
 import { StatusChip, TypeChip } from "./Badges";
-import { timeAgo } from "@/lib/format";
+import { timeAgo, imageUrl } from "@/lib/format";
 import { CATEGORIES } from "@/lib/constants";
 import type { ItemWithReporter } from "@/lib/types";
 
@@ -28,7 +28,7 @@ export function ItemCard({ item, showStatus = true, showReporter = true }: ItemC
         {item.image_path ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={`/api/uploads/${item.image_path}`}
+            src={imageUrl(item.image_path)}
             alt={item.title}
             loading="lazy"
             width={480}

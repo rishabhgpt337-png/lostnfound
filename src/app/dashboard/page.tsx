@@ -23,8 +23,10 @@ export default async function DashboardPage({
   const user = await requireUser("/dashboard");
   const { error, withdrawn } = await searchParams;
 
-  const reports = itemsByUser(user.id);
-  const claims = claimsByUser(user.id);
+  const [reports, claims] = await Promise.all([
+    itemsByUser(user.id),
+    claimsByUser(user.id),
+  ]);
 
   const live = reports.filter((item) => item.status === "active" || item.status === "claimed").length;
   const pending = reports.filter((item) => item.status === "pending").length;

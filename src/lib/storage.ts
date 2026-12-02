@@ -1,9 +1,7 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { ALLOWED_IMAGE_TYPES, MAX_IMAGE_BYTES } from "./constants";
+import { getSupabaseAdmin, STORAGE_BUCKET } from "./db";
 
-const UPLOAD_DIR = path.resolve(process.cwd(), process.env.UPLOAD_DIR || "./data/uploads");
 const NAME_RE = /^[a-f0-9]{32}\.(jpg|png|webp|gif)$/;
 
 export interface StoredImage {
@@ -53,13 +51,17 @@ export async function validateImageFile(file: File | null): Promise<ImageValidat
   if (!file || file.size === 0) return { ok: true };
 
   if (file.size > MAX_IMAGE_BYTES) {
-    return { ok: false, error: "That photo is larger than 5 MB. Please choose a smaller one." };
+    return { ok: false, error: "That photo is larger than 4 MB. Please choose a smaller one." };
   }
   if (file.type && !ALLOWED_IMAGE_TYPES.includes(file.type)) {
     return { ok: false, error: "Use a JPG, PNG, WebP or GIF image." };
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
+  if (buffer.byteLength > MAX_IMAGE_BYTES) {
+    return { ok: false, error: "That photo is larger than 4 MB. Please choose a smaller one." };
+  }
+
   const detected = extFromMagic(buffer);
   if (!detected) {
     return { ok: false, error: "That file is not a readable image. Try exporting it as JPG or PNG." };
@@ -67,16 +69,32 @@ export async function validateImageFile(file: File | null): Promise<ImageValidat
   return { ok: true, buffer, ext: detected.ext, contentType: detected.type };
 }
 
-export async function saveImage(buffer: Buffer, ext: string): Promise<string> {
-  await fs.mkdir(UPLOAD_DIR, { recursive: true });
+export async function saveImage(
+  buffer: Buffer,
+  ext: string,
+  contentType?: string,
+): Promise<string> {
   const name = `${randomBytes(16).toString("hex")}.${ext}`;
-  await fs.writeFile(path.join(UPLOAD_DIR, name), buffer, { flag: "wx" });
+  const { error } = await getSupabaseAdmin()
+    .storage.from(STORAGE_BUCKET)
+    .upload(name, buffer, {
+      contentType: contentType ?? imageContentType(name),
+      cacheControl: "31536000",
+      upsert: false,
+    });
+
+  if (error) {
+    throw new Error(`Failed to upload image to Supabase Storage: ${error.message}`);
+  }
   return name;
 }
 
 export async function deleteImage(name: string): Promise<void> {
   if (!NAME_RE.test(name)) return;
-  await fs.rm(path.join(UPLOAD_DIR, name), { force: true });
+  const { error } = await getSupabaseAdmin().storage.from(STORAGE_BUCKET).remove([name]);
+  if (error) {
+    console.error("Failed to delete image from Supabase Storage:", error.message);
+  }
 }
 
 export function isValidImageName(name: string): boolean {
@@ -85,11 +103,9 @@ export function isValidImageName(name: string): boolean {
 
 export async function readImage(name: string): Promise<Buffer | null> {
   if (!NAME_RE.test(name)) return null;
-  try {
-    return await fs.readFile(path.join(UPLOAD_DIR, name));
-  } catch {
-    return null;
-  }
+  const { data, error } = await getSupabaseAdmin().storage.from(STORAGE_BUCKET).download(name);
+  if (error || !data) return null;
+  return Buffer.from(await data.arrayBuffer());
 }
 
 export function imageContentType(name: string): string {
@@ -99,6 +115,4 @@ export function imageContentType(name: string): string {
   return "image/jpeg";
 }
 
-export function imageUrl(name: string): string {
-  return name ? `/api/uploads/${name}` : "";
-}
+export { imageUrl } from "./format";

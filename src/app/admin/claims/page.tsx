@@ -11,8 +11,8 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminClaimsPage() {
   await requireAdmin();
-  const pending = pendingClaims(60);
-  const recent = allClaims(40).filter((claim) => claim.status !== "pending");
+  const [pending, all] = await Promise.all([pendingClaims(60), allClaims(40)]);
+  const recent = all.filter((claim) => claim.status !== "pending");
 
   return (
     <>

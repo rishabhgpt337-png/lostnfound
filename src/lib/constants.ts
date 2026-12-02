@@ -41,7 +41,7 @@ export const FLAG_REASONS = [
   "Other concern",
 ] as const;
 
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 export const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
 export function isCategory(value: string): value is Category {

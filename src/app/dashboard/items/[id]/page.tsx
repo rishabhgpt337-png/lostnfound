@@ -8,7 +8,7 @@ import { Alert } from "@/components/ui";
 import { markRecoveredAction, deleteOwnReportAction } from "@/app/actions/items";
 import { reviewClaimAction } from "@/app/actions/claims";
 import { requireUser } from "@/lib/auth";
-import { formatDate, publicName, timeAgo } from "@/lib/format";
+import { formatDate, imageUrl, publicName, timeAgo } from "@/lib/format";
 import { claimsForItem, findItemForOwner } from "@/lib/items";
 
 export const dynamic = "force-dynamic";
@@ -21,10 +21,10 @@ export const metadata: Metadata = {
 export default async function ManageReportPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const user = await requireUser(`/dashboard/items/${id}`);
-  const item = findItemForOwner(id, user.id, user.role === "admin");
+  const item = await findItemForOwner(id, user.id, user.role === "admin");
   if (!item) notFound();
 
-  const claims = claimsForItem(item.id);
+  const claims = await claimsForItem(item.id);
   const pendingClaims = claims.filter((claim) => claim.status === "pending");
   const isOwner = item.reporter_id === user.id;
   const canReview = isOwner || user.role === "admin";
@@ -94,7 +94,7 @@ export default async function ManageReportPage({ params }: { params: Promise<{ i
               {item.image_path ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={`/api/uploads/${item.image_path}`}
+                  src={imageUrl(item.image_path)}
                   alt={item.title}
                   style={{
                     width: "100%",

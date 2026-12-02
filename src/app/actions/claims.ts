@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { audit, requireUser } from "@/lib/auth";
-import { execute, newId, nowIso, queryOne, transaction } from "@/lib/db";
+import { getSupabaseAdmin, newId, nowIso } from "@/lib/db";
 import { claimById, findItem } from "@/lib/items";
 import { clientKey, rateLimit } from "@/lib/rate-limit";
 import { cleanText, parseClaimForm } from "@/lib/validation";
@@ -26,7 +26,13 @@ export async function submitClaimAction(
     return { fieldErrors: errors, values: { message: input.message, proof: input.proof } };
   }
 
-  const item = queryOne<ItemRow>("SELECT * FROM items WHERE id = ?", [itemId]);
+  const db = getSupabaseAdmin();
+  const { data: item } = await db
+    .from("items")
+    .select("*")
+    .eq("id", itemId)
+    .maybeSingle<ItemRow>();
+
   if (!item || item.status !== "active") {
     return { error: "This item is no longer open for claims." };
   }
@@ -37,20 +43,37 @@ export async function submitClaimAction(
     return { error: "You reported this item, so you cannot claim it." };
   }
 
-  const existing = queryOne<{ status: string }>(
-    "SELECT status FROM claims WHERE item_id = ? AND claimant_id = ? AND status IN ('pending','approved')",
-    [itemId, user.id],
-  );
+  const { data: existing } = await db
+    .from("claims")
+    .select("status")
+    .eq("item_id", itemId)
+    .eq("claimant_id", user.id)
+    .in("status", ["pending", "approved"])
+    .limit(1)
+    .maybeSingle<{ status: string }>();
+
   if (existing) {
     return { error: "You already have a claim open on this item. Check your dashboard for updates." };
   }
 
-  execute(
-    `INSERT INTO claims (id, item_id, claimant_id, message, proof, status, created_at)
-     VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
-    [newId(), itemId, user.id, input.message, input.proof, nowIso()],
-  );
-  audit(user.id, "claim.submitted", "item", itemId, item.title);
+  const { error: insertError } = await db.from("claims").insert({
+    id: newId(),
+    item_id: itemId,
+    claimant_id: user.id,
+    message: input.message,
+    proof: input.proof,
+    status: "pending",
+    created_at: nowIso(),
+  });
+
+  if (insertError) {
+    if (insertError.code === "23505") {
+      return { error: "You already have a claim open on this item. Check your dashboard for updates." };
+    }
+    return { error: "Could not submit your claim right now. Please try again." };
+  }
+
+  await audit(user.id, "claim.submitted", "item", itemId, item.title);
   revalidatePath(`/items/${itemId}`);
   revalidatePath("/dashboard");
   revalidatePath("/admin/claims");
@@ -66,44 +89,43 @@ export async function reviewClaimAction(formData: FormData): Promise<void> {
   const note = cleanText(formData.get("note"), 300);
   const user = await requireUser();
 
-  const claim = claimById(claimId);
+  const claim = await claimById(claimId);
   if (!claim || claim.status !== "pending") return;
 
-  const item = findItem(claim.item_id);
+  const item = await findItem(claim.item_id);
   if (!item) return;
 
   const isAdmin = user.role === "admin";
   const isReporter = item.reporter_id === user.id;
   if (!isAdmin && !isReporter) return;
 
-  const now = nowIso();
+  const db = getSupabaseAdmin();
 
   if (decision === "approve") {
     if (item.status !== "active") return;
-    transaction(() => {
-      execute(
-        `UPDATE claims SET status = 'approved', review_note = ?, reviewed_by = ?, reviewed_at = ?
-          WHERE id = ?`,
-        [note, user.id, now, claim.id],
-      );
-      execute(
-        `UPDATE claims SET status = 'rejected', review_note = ?, reviewed_by = ?, reviewed_at = ?
-          WHERE item_id = ? AND id <> ? AND status = 'pending'`,
-        ["Another student's claim was approved for this item.", user.id, now, item.id, claim.id],
-      );
-      execute(
-        "UPDATE items SET status = 'claimed', claimed_by = ?, updated_at = ? WHERE id = ?",
-        [claim.claimant_id, now, item.id],
-      );
+    const { data: approved, error } = await db.rpc("approve_claim_tx", {
+      p_claim_id: claim.id,
+      p_item_id: item.id,
+      p_claimant_id: claim.claimant_id,
+      p_reviewer_id: user.id,
+      p_note: note,
     });
-    audit(user.id, "claim.approved", "item", item.id, claim.claimant_name);
+    if (error || !approved) return;
+    await audit(user.id, "claim.approved", "item", item.id, claim.claimant_name);
   } else {
-    execute(
-      `UPDATE claims SET status = 'rejected', review_note = ?, reviewed_by = ?, reviewed_at = ?
-        WHERE id = ?`,
-      [note, user.id, now, claim.id],
-    );
-    audit(user.id, "claim.rejected", "item", item.id, claim.claimant_name);
+    const { error } = await db
+      .from("claims")
+      .update({
+        status: "rejected",
+        review_note: note,
+        reviewed_by: user.id,
+        reviewed_at: nowIso(),
+      })
+      .eq("id", claim.id)
+      .eq("status", "pending");
+
+    if (error) return;
+    await audit(user.id, "claim.rejected", "item", item.id, claim.claimant_name);
   }
 
   revalidatePath(`/items/${item.id}`);
@@ -116,17 +138,26 @@ export async function reviewClaimAction(formData: FormData): Promise<void> {
 export async function withdrawClaimAction(formData: FormData): Promise<void> {
   const claimId = cleanText(formData.get("claimId"), 40);
   const user = await requireUser();
-  const claim = queryOne<{ id: string; claimant_id: string; item_id: string; status: string }>(
-    "SELECT id, claimant_id, item_id, status FROM claims WHERE id = ?",
-    [claimId],
-  );
+  const db = getSupabaseAdmin();
+
+  const { data: claim } = await db
+    .from("claims")
+    .select("id, claimant_id, item_id, status")
+    .eq("id", claimId)
+    .maybeSingle<{ id: string; claimant_id: string; item_id: string; status: string }>();
+
   if (!claim || claim.claimant_id !== user.id || claim.status !== "pending") return;
 
-  execute("UPDATE claims SET status = 'withdrawn', reviewed_at = ? WHERE id = ?", [
-    nowIso(),
-    claim.id,
-  ]);
-  audit(user.id, "claim.withdrawn", "item", claim.item_id);
+  const { error } = await db
+    .from("claims")
+    .update({ status: "withdrawn", reviewed_at: nowIso() })
+    .eq("id", claim.id)
+    .eq("claimant_id", user.id)
+    .eq("status", "pending");
+
+  if (error) return;
+
+  await audit(user.id, "claim.withdrawn", "item", claim.item_id);
   revalidatePath("/dashboard");
   revalidatePath(`/items/${claim.item_id}`);
 }

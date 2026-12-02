@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/ui";
 import { moderateItemAction } from "@/app/actions/admin";
 import { requireAdmin } from "@/lib/auth";
 import { adminItems } from "@/lib/items";
-import { timeAgo } from "@/lib/format";
+import { imageUrl, timeAgo } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,7 @@ export default async function AdminItemsPage({
   const params = await searchParams;
   const status = STATUSES.includes(params.status ?? "") ? (params.status as string) : "pending";
   const q = params.q ?? "";
-  const items = adminItems(status, q);
+  const items = await adminItems(status, q);
 
   return (
     <>
@@ -105,7 +105,7 @@ export default async function AdminItemsPage({
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
                             className="thumb"
-                            src={`/api/uploads/${item.image_path}`}
+                            src={imageUrl(item.image_path)}
                             alt=""
                           />
                         ) : (

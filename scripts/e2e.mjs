@@ -15,7 +15,10 @@ import { fileURLToPath } from "node:url";
 const BASE = process.env.E2E_BASE_URL || "http://localhost:3000";
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const SHOTS = path.join(ROOT, "..", "screenshots");
-const ADMIN = { email: "admin@campus.edu", password: "Registry@2026" };
+const ADMIN = {
+  email: process.env.E2E_ADMIN_EMAIL || process.env.SEED_ADMIN_EMAIL || "admin@campus.edu",
+  password: process.env.E2E_ADMIN_PASSWORD || process.env.SEED_ADMIN_PASSWORD || "Registry@2026",
+};
 const CLAIMANT = { email: "ananya@college.edu", password: "Student@2026" };
 const STAMP = Date.now();
 const STUDENT = {
@@ -141,20 +144,22 @@ async function run(browser, imagePath) {
     .getByLabel("Description")
     .fill("A blue compact umbrella with a wooden handle, found on the bench outside the library during the E2E run.");
   await page.getByLabel("Detail held back (optional)").fill("The handle has a small scratch near the base");
-  await page.getByLabel("Photo (optional, up to 5 MB)").setInputFiles(imagePath);
+  await page.getByLabel("Photo (optional, up to 4 MB)").setInputFiles(imagePath);
   check("Photo preview appears", await page.locator(".preview img").isVisible());
   await page.getByRole("checkbox", { name: /This report is accurate/ }).check();
   await page.getByRole("button", { name: /Post found report/ }).click();
+  let retriedDuplicate = false;
   for (let attempt = 0; attempt < 40; attempt += 1) {
     if (page.url().includes("/items/")) break;
     const warned = await page
       .getByText("Similar reports already exist.")
       .isVisible()
       .catch(() => false);
-    if (warned) {
+    if (warned && !retriedDuplicate) {
+      retriedDuplicate = true;
       // A previous run left a similar listing behind — acknowledge it and resend with the photo.
       await page.getByRole("checkbox", { name: /This is a different item/ }).check();
-      await page.getByLabel("Photo (optional, up to 5 MB)").setInputFiles(imagePath);
+      await page.getByLabel("Photo (optional, up to 4 MB)").setInputFiles(imagePath);
       await page.getByRole("button", { name: /Post found report/ }).click();
     }
     await page.waitForTimeout(500);
@@ -214,7 +219,11 @@ async function run(browser, imagePath) {
   );
   await page.getByLabel("One detail only the owner would know").fill("My initials A.D. are written on the strap");
   await page.getByRole("button", { name: "Send claim" }).click();
-  await page.waitForTimeout(1500);
+  await page
+    .getByText(/Claim sent\.|awaiting review/i)
+    .first()
+    .waitFor({ state: "visible", timeout: 10000 })
+    .catch(() => {});
   check(
     "Claim submission is acknowledged",
     (await page.getByText("Claim sent.").count()) > 0 ||
@@ -227,19 +236,12 @@ async function run(browser, imagePath) {
   check("Owner sees the claim with private proof", await page.getByText("My initials A.D.").isVisible());
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await page.waitForTimeout(1800);
+  await page.getByText("Approved").first().waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
   await page.reload({ waitUntil: "networkidle" });
   check("Claim status becomes approved", await page.getByText("Approved").first().isVisible());
 
   await page.goto(itemUrl, { waitUntil: "networkidle" });
   check("Contact details are released after approval", await page.getByText(CLAIMANT.email).isVisible());
-
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.goto(`${BASE}/dashboard/items/${itemId}`, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: /Mark recovered/ }).click();
-  await page.waitForTimeout(1500);
-  await page.reload({ waitUntil: "networkidle" });
-  check("Report can be marked recovered", await page.getByText("Recovered", { exact: false }).first().isVisible());
 
   console.log("\n[6] Duplicate detection, search, account settings");
   await page.goto(`${BASE}${REPORT_PATH}`, { waitUntil: "networkidle" });
@@ -252,8 +254,18 @@ async function run(browser, imagePath) {
   );
   await page.getByRole("checkbox", { name: /This report is accurate/ }).check();
   await page.getByRole("button", { name: /Post found report/ }).click();
-  await page.waitForTimeout(1500);
+  await page
+    .getByText("Similar reports already exist.")
+    .waitFor({ state: "visible", timeout: 10000 })
+    .catch(() => {});
   check("Duplicate submission is intercepted", await page.getByText("Similar reports already exist.").isVisible());
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.goto(`${BASE}/dashboard/items/${itemId}`, { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: /Mark recovered/ }).click();
+  await page.getByText("Recovered", { exact: false }).first().waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
+  await page.reload({ waitUntil: "networkidle" });
+  check("Report can be marked recovered", await page.getByText("Recovered", { exact: false }).first().isVisible());
 
   await page.goto(`${BASE}/items?q=wallet`, { waitUntil: "networkidle" });
   check("Keyword search finds seeded item", (await page.locator(".item-card").count()) >= 1);
@@ -262,7 +274,7 @@ async function run(browser, imagePath) {
   await shot(page, "09-account-desktop");
   await page.getByLabel("Phone number").fill("9820011999");
   await page.getByRole("button", { name: "Save contact details" }).click();
-  await page.waitForTimeout(1200);
+  await page.getByText("Contact details saved.").waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
   check("Profile update persists", await page.getByText("Contact details saved.").isVisible());
 
   console.log("\n[7] Admin claims, users, flags, audit");
@@ -275,7 +287,7 @@ async function run(browser, imagePath) {
     ["/admin/audit", "Audit log"],
   ]) {
     await page.goto(`${BASE}${p}`, { waitUntil: "networkidle" });
-    check(`Admin page ${p} renders`, await page.getByRole("heading", { name: heading }).isVisible());
+    check(`Admin page ${p} renders`, await page.getByRole("heading", { name: heading, exact: true }).isVisible());
   }
   await page.goto(`${BASE}/admin/claims`, { waitUntil: "networkidle" });
   await shot(page, "10-admin-claims-desktop");

@@ -1,3 +1,4 @@
+import { isSupabaseConfigured } from "@/lib/db";
 import { imageContentType, isValidImageName, readImage } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
@@ -10,8 +11,16 @@ export async function GET(
   if (!isValidImageName(name)) {
     return new Response("Not found", { status: 404 });
   }
+  if (!isSupabaseConfigured()) {
+    return new Response("Storage unavailable", { status: 503 });
+  }
 
-  const buffer = await readImage(name);
+  let buffer: Buffer | null = null;
+  try {
+    buffer = await readImage(name);
+  } catch {
+    return new Response("Storage unavailable", { status: 503 });
+  }
   if (!buffer) {
     return new Response("Not found", { status: 404 });
   }

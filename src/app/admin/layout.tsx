@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const admin = await requireAdmin();
-  const stats = platformStats();
+  const stats = await platformStats();
 
   return (
     <div className="wrap">

@@ -47,8 +47,10 @@ export default async function ItemsPage({
   const page = Math.max(1, Number.parseInt(one(params.page) || "1", 10) || 1);
 
   const filters = { q, category, from, to, sort: sort as "newest" | "oldest" | "recent" };
-  const result = listItems({ ...filters, tab, page, perPage: 12 });
-  const counts = tabCounts(filters);
+  const [result, counts] = await Promise.all([
+    listItems({ ...filters, tab, page, perPage: 12 }),
+    tabCounts(filters),
+  ]);
 
   const hasFilters = Boolean(q || category !== "All" || from || to);
   const tabHref = (nextTab: Tab) => {
